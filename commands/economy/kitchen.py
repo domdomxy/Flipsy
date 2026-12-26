@@ -24,15 +24,66 @@ DISHES = {
     "Plain Ramen": "Common", "Miso Bowl": "Common", "Cup Noodles": "Common",
     "Egg Noodles": "Common", "Veggie Udon": "Common",
     "Spicy Tantanmen": "Rare", "Shrimp Pad Thai": "Rare", "Beef Pho": "Rare", "Cold Soba": "Rare",
-    "Black Garlic Tonkotsu": "Epic", "Lobster Laksa": "Epic",
-    "Flipsy's Special": "Legendary",
+    "Black Garlic Tonkotsu": "Epic", "Lobster Laksa": "Epic", "Truffle Wagyu Ramen": "Epic",
+    "Flipsy's Special": "Legendary", "Golden Dragon Bowl": "Legendary",
 }
+DISH_LEVELS = {
+    "Spicy Tantanmen": 2, "Shrimp Pad Thai": 2,
+    "Black Garlic Tonkotsu": 4, "Lobster Laksa": 4,
+    "Truffle Wagyu Ramen": 6, "Flipsy's Special": 6, "Golden Dragon Bowl": 8,
+}
+KITCHENS = (
+    (0, "Street Cart", 1.0),
+    (2, "Cozy Diner", 1.2),
+    (5, "Noodle Bistro", 1.45),
+    (8, "Master Michelin Kitchen", 1.8),
+)
+DELIVER_PLACES = (
+    (0, "Neighborhood Alley", (100, 180)),
+    (2, "Downtown Office", (160, 280)),
+    (4, "Neon Night Market", (250, 420)),
+    (7, "Royal Penthouse", (400, 650)),
+)
 # key: (name, what each level does, price of level 1, 2, 3)
 UPGRADES = {
     "pot": ("Bigger pot", "+15% cooking pay", (800, 2500, 7000)),
     "stove": ("Faster stove", "13% shorter cooldown", (1000, 3000, 8000)),
     "chopsticks": ("Lucky chopsticks", "better chance of rare dishes", (1500, 4000, 10000)),
+    "wok": ("Master wok", "+20% cooking XP", (2000, 5000, 12000)),
 }
+UPGRADE_LEVELS = {"pot": 0, "stove": 1, "chopsticks": 2, "wok": 4}
+
+
+def unlocked_kitchens(level):
+    """All (req_level, kitchen name, pay multiplier) unlocked at this economy level."""
+    return [entry for entry in KITCHENS if level >= entry[0]]
+
+
+def kitchen_for(level, chosen=None):
+    """(kitchen name, pay multiplier) for chosen kitchen if unlocked, else highest unlocked."""
+    unlocked = unlocked_kitchens(level)
+    if chosen:
+        for _, name, mult in unlocked:
+            if name == chosen:
+                return name, mult
+    _, name, mult = unlocked[-1]
+    return name, mult
+
+
+def unlocked_places(level):
+    """All (req_level, place name, pay_range) unlocked at this economy level."""
+    return [entry for entry in DELIVER_PLACES if level >= entry[0]]
+
+
+def deliver_place(level, rng=random, chosen=None):
+    """(place name, pay) for chosen place if unlocked, else a random unlocked place."""
+    unlocked = unlocked_places(level)
+    if chosen:
+        for _, name, (low, high) in unlocked:
+            if name == chosen:
+                return name, rng.randint(low, high)
+    _, name, (low, high) = rng.choice(unlocked[-2:])
+    return name, rng.randint(low, high)
 
 
 def coins(amount):
@@ -44,15 +95,18 @@ def cook_wait(levels):
     return round(COOK_WAIT * (1 - 0.13 * levels.get("stove", 0)))
 
 
-def cook(levels, rng=random):
+def cook(levels, rng=random, level=0, kitchen_name=None):
     """(dish, rarity, pay) for one go at the stove."""
+    available = {name: kind for name, kind in DISHES.items() if DISH_LEVELS.get(name, 0) <= level}
+    available_rarities = [r for r in RARITIES if any(kind == r for kind in available.values())]
     boost = 1 + 0.35 * levels.get("chopsticks", 0)
-    weights = [weight if name == "Common" else weight * boost
-               for name, (weight, *_) in RARITIES.items()]
-    rarity = rng.choices(list(RARITIES), weights)[0]
-    dish = rng.choice([name for name, kind in DISHES.items() if kind == rarity])
+    weights = [RARITIES[name][0] if name == "Common" else RARITIES[name][0] * boost
+               for name in available_rarities]
+    rarity = rng.choices(available_rarities, weights)[0]
+    dish = rng.choice([name for name, kind in available.items() if kind == rarity])
     _, low, high, _ = RARITIES[rarity]
-    pay = round(rng.randint(low, high) * (1 + 0.15 * levels.get("pot", 0)))
+    _, kitchen_mult = kitchen_for(level, kitchen_name)
+    pay = round(rng.randint(low, high) * (1 + 0.15 * levels.get("pot", 0)) * kitchen_mult)
     return dish, rarity, pay
 
 

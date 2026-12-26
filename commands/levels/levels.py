@@ -5,10 +5,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.config import LEVELS_DATABASE
+from core.config import ECONOMY_DATABASE, LEVELS_DATABASE
 from core.ui import build_embed, reply
 
 from ..catalog import meta
+from ..economy.store import Wallets
 from .cards import create_rank_card
 from .leaderboard import LeaderboardView
 from .progression import calculate_level, message_xp, normalize, progress_for
@@ -19,6 +20,7 @@ class Levels(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.store = LevelStore(LEVELS_DATABASE)
+        self.wallets = Wallets(ECONOMY_DATABASE)
         self.last_text = {}  # (guild, user) -> last rewarded message, normalized
 
     # ---- Earning XP
@@ -98,17 +100,26 @@ class Levels(commands.Cog):
         current, needed = progress_for(total_xp, level)
         position, _ = self.store.standing(ctx.guild.id, member.id)
         weekly_position, weekly_xp = self.store.standing(ctx.guild.id, member.id, "weekly")
+        wallet = self.wallets.wallet(ctx.guild.id, member.id)
 
         image = await create_rank_card(
-            member, level, current, needed, (position, weekly_position, weekly_xp))
+            member, level, current, needed, (position, weekly_position, weekly_xp),
+            background=wallet.get("background", "default"),
+            frame=wallet.get("frame", "none"),
+        )
         await ctx.send(file=discord.File(image, filename="rank.png"))
 
     @commands.hybrid_command(name="leaderboard", aliases=["lb", "top"], **meta("leaderboard"))
     @commands.guild_only()
-    @app_commands.describe(period="Which ranking to open (defaults to overall)")
-    async def leaderboard(self, ctx, period: Literal["weekly", "monthly", "overall"] = "overall"):
+    @app_commands.describe(period="Which ranking to open (defaults to overall)", mode="Rank or economy leaderboard")
+    async def leaderboard(
+        self,
+        ctx,
+        period: Literal["weekly", "monthly", "overall"] = "overall",
+        mode: Literal["rank", "economy"] = "rank",
+    ):
         await ctx.defer(ephemeral=True)
-        view = LeaderboardView(self.store, ctx.guild, ctx.author.id, period)
+        view = LeaderboardView(self.store, self.wallets, ctx.guild, ctx.author.id, period, mode)
         view.message = await ctx.send(file=await view.make_page_file(), view=view)
 
     # ---- XP system settings

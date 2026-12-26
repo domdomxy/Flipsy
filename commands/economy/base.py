@@ -60,6 +60,18 @@ class EconomyCog(commands.Cog):
         view.message = await ctx.send("Agree to the rules to use the economy.",
                                       embed=rules_embed(ctx.bot, ctx.guild), view=view, ephemeral=True)
 
+    def record_task(self, ctx, action, amount=1):
+        bot = getattr(self, "bot", None)
+        tasks_cog = bot.get_cog("Tasks") if bot else None
+        if tasks_cog is not None and hasattr(tasks_cog, "record"):
+            tasks_cog.record(ctx.author.id, action, amount)
+
+    async def schedule_reminder(self, ctx, command, ready_at, message=None):
+        bot = getattr(self, "bot", None)
+        reminders = bot.get_cog("Reminders") if bot else None
+        if reminders is not None and hasattr(reminders, "schedule_for"):
+            await reminders.schedule_for(ctx, command, ready_at, message=message)
+
     async def attempt(self, ctx, action, *args):
         """Run a wallet action; a refusal is answered here and returns None."""
         try:

@@ -5,12 +5,14 @@ import discord
 
 from core.ui import build_embed
 
-from . import games, kitchen
+from . import cosmetics, games, kitchen, ranks
 from .store import EconomyError
 
 CATEGORIES = {  # key: (label, description)
     "weapons": ("Weapons", "Hunting gear for !hunt"),
     "kitchen": ("Kitchen tools", "Upgrades for !cook"),
+    "backgrounds": ("Rank backgrounds", "Custom backgrounds for !rank"),
+    "frames": ("Icon decorations", "Avatar frames for !rank and !leaderboard"),
 }
 WEAPON_NOTES = {
     "slingshot": "Free and never breaks",
@@ -31,7 +33,9 @@ class Offer:
 
 
 def weapon_offers(wallet):
+    econ_level = ranks.level_of(wallet["xp"])
     for key, (price, shots, accuracy, _) in games.WEAPONS.items():
+        req = games.WEAPON_LEVELS.get(key, 0)
         lasts = games.DURABILITY.get(key)
         detail = (f"{WEAPON_NOTES[key]}\n{shots} shots, {accuracy:.0%} hit chance, "
                   f"{f'lasts {lasts} hunts' if lasts else 'unbreakable'}")
@@ -40,31 +44,60 @@ def weapon_offers(wallet):
             yield Offer(key, key.title(), detail, f"Equipped, {left} hunts left" if left else "Equipped")
         elif key in wallet["weapons"]:
             yield Offer(key, key.title(), detail, "Owned", action="equip")
+        elif econ_level < req:
+            yield Offer(key, key.title(), detail, f"Unlocks at economy level {req}")
         else:
             yield Offer(key, key.title(), detail, f"{price:,} coins", price, "buy")
 
 
 def kitchen_offers(wallet):
+    econ_level = ranks.level_of(wallet["xp"])
     for key, (name, effect, prices) in kitchen.UPGRADES.items():
+        req = kitchen.UPGRADE_LEVELS.get(key, 0)
         level = wallet["upgrades"].get(key, 0)
         bar = "■" * level + "□" * (len(prices) - level)
         detail = f"{bar}  level {level}/{len(prices)}\n{effect} per level"
         if level >= len(prices):
             yield Offer(key, name, detail, "Maxed out")
+        elif econ_level < req:
+            yield Offer(key, name, detail, f"Unlocks at economy level {req}")
         else:
             yield Offer(key, name, detail, f"Level {level + 1} for {prices[level]:,} coins",
                         prices[level], "buy")
 
 
+def cosmetic_offers(wallet, kind):
+    catalog = cosmetics.BACKGROUNDS if kind == "backgrounds" else cosmetics.FRAMES
+    owned_field = "backgrounds" if kind == "backgrounds" else "frames"
+    active_field = "background" if kind == "backgrounds" else "frame"
+    owned = wallet.get(owned_field, ["default" if kind == "backgrounds" else "none"])
+    active = wallet.get(active_field, "default" if kind == "backgrounds" else "none")
+    for key, entry in catalog.items():
+        name, desc, price = entry[0], entry[1], entry[2]
+        if key == active:
+            yield Offer(key, name, desc, "Equipped")
+        elif key in owned:
+            yield Offer(key, name, desc, "Owned", action="equip")
+        else:
+            yield Offer(key, name, desc, f"{price:,} coins", price, "buy")
+
+
 def offers(wallet, category):
-    maker = weapon_offers if category == "weapons" else kitchen_offers
-    return {offer.key: offer for offer in maker(wallet)}
+    makers = {
+        "weapons": weapon_offers,
+        "kitchen": kitchen_offers,
+        "backgrounds": lambda w: cosmetic_offers(w, "backgrounds"),
+        "frames": lambda w: cosmetic_offers(w, "frames"),
+    }
+    return {offer.key: offer for offer in makers[category](wallet)}
 
 
 def purchase(wallets, guild_id, user_id, category, key):
-    """Buy (and equip, for weapons). Raises EconomyError when refused."""
+    """Buy (and equip, for weapons/cosmetics). Raises EconomyError when refused."""
     if category == "weapons":
         wallets.arm(guild_id, user_id, key)
+    elif category in ("backgrounds", "frames"):
+        wallets.buy_cosmetic(guild_id, user_id, category, key)
     else:
         wallets.buy(guild_id, user_id, key)
 

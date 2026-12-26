@@ -1,4 +1,6 @@
 """One place that turns command errors (prefix and slash) into friendly replies."""
+from difflib import get_close_matches
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -24,6 +26,34 @@ def _usage(ctx):
     return f"{ctx.bot.prefixes.get(ctx.guild)}{command.qualified_name} {command.usage or ''}".strip()
 
 
+def _example_line(ctx, prefix):
+    examples = ctx.command.extras.get("examples") if ctx.command else None
+    if not examples:
+        return ""
+    return f"\n**Example:** `{examples[0].format(prefix=prefix)}`"
+
+
+def _format_wait(seconds):
+    total = max(1, round(seconds))
+    minutes, secs = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes}m" if minutes else f"{hours}h"
+    if minutes:
+        return f"{minutes}m {secs}s" if secs else f"{minutes}m"
+    return f"{total} second" if total == 1 else f"{total} seconds"
+
+
+def _suggest_commands(bot, typed_name):
+    names = set()
+    for cmd in bot.commands:
+        if cmd.hidden:
+            continue
+        names.add(cmd.name)
+        names.update(cmd.aliases)
+    return get_close_matches(typed_name.lower(), sorted(names), n=3, cutoff=0.55)
+
+
 def _describe(ctx, error):
     """Return (title, description, kind) for an error."""
     prefix = ctx.bot.prefixes.get(ctx.guild)
@@ -34,12 +64,19 @@ def _describe(ctx, error):
         if not typed[:1].isalnum():
             return None
         attempted = ctx.message.content.split()[0]
+        raw_name = typed.split()[0]
+        suggestions = _suggest_commands(ctx.bot, raw_name)
+        did_you_mean = (
+            f"\n**Did you mean:** {', '.join(f'`{prefix}{name}`' for name in suggestions)}?"
+            if suggestions else ""
+        )
         return ("Unknown command",
-                f"I don't recognize `{attempted}`.\nUse `{prefix}help` to see the commands available.",
+                f"I don't recognize `{attempted}`.{did_you_mean}\n"
+                f"Use `{prefix}help` to see the commands available.",
                 "error")
     if isinstance(error, commands.CommandOnCooldown):
         return ("Command on cooldown",
-                f"Please wait **{max(1, round(error.retry_after))} second(s)** before using this command again.",
+                f"Please wait **{_format_wait(error.retry_after)}** before using this command again.",
                 "warning")
     if isinstance(error, commands.MissingPermissions):
         return ("Permission required",
@@ -54,18 +91,54 @@ def _describe(ctx, error):
                 "error")
     if isinstance(error, commands.MissingRequiredArgument):
         return ("Missing information",
-                f"You're missing **{error.param.name}**.\n\n"
-                f"**How to use it:** `{_usage(ctx)}`\n"
-                f"Use `{prefix}help` for more information.",
+                f"You're missing `<{error.param.name}>`.\n\n"
+                f"**How to use it:** `{_usage(ctx)}`"
+                f"{_example_line(ctx, prefix)}\n"
+                f"Use `{prefix}help {ctx.command.qualified_name}` for more details.",
                 "warning")
     if isinstance(error, commands.MemberNotFound):
         return ("Member not found",
                 "I couldn't find that member. Pick them from the list Discord shows when you type `@`.",
                 "warning")
+    if isinstance(error, commands.UserNotFound):
+        return ("User not found",
+                "I couldn't find that user. Try mentioning them (`@user`) or using their user ID.",
+                "warning")
+    if isinstance(error, commands.ChannelNotFound):
+        return ("Channel not found",
+                "I couldn't find that channel. Mention it with `#channel` or use its channel ID.",
+                "warning")
+    if isinstance(error, commands.RoleNotFound):
+        return ("Role not found",
+                "I couldn't find that role. Mention it with `@role` or type its exact name.",
+                "warning")
+    if isinstance(error, commands.EmojiNotFound):
+        return ("Emoji not found",
+                "I couldn't find that emoji. Use a standard emoji or a custom emoji from a server I'm in.",
+                "warning")
+    if isinstance(error, commands.MessageNotFound):
+        return ("Message not found",
+                "I couldn't find that message. Check the message link or ID and make sure I can see that channel.",
+                "warning")
+    if isinstance(error, commands.BadLiteralArgument):
+        choices = ", ".join(f"`{choice}`" for choice in error.literals)
+        return ("Invalid option",
+                f"Expected one of: {choices}.\n\n"
+                f"**Expected format:** `{_usage(ctx)}`"
+                f"{_example_line(ctx, prefix)}\n"
+                f"Use `{prefix}help {ctx.command.qualified_name}` for more details.",
+                "warning")
+    if isinstance(error, (commands.RangeError, app_commands.RangeError)):
+        return ("Value out of range",
+                f"Please pick a value between **{error.minimum}** and **{error.maximum}**.",
+                "warning")
     if isinstance(error, (commands.BadArgument, commands.BadUnionArgument,
-                          commands.BadLiteralArgument, app_commands.TransformerError)):
+                          app_commands.TransformerError)):
         return ("Invalid information",
-                f"One or more arguments could not be understood.\n\n**Expected format:** `{_usage(ctx)}`",
+                f"One or more arguments could not be understood.\n\n"
+                f"**Expected format:** `{_usage(ctx)}`"
+                f"{_example_line(ctx, prefix)}\n"
+                f"Use `{prefix}help {ctx.command.qualified_name}` for more details.",
                 "warning")
     if isinstance(error, commands.NotOwner):
         return ("Owner only", "Only the bot owner can use this command.", "error")

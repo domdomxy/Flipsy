@@ -10,12 +10,13 @@ from contextlib import closing
 from core.config import ECONOMY_DATABASE
 from core.shared import GLOBAL, back_up
 
-from . import games, kitchen, ranks
+from . import cosmetics, games, kitchen, ranks
 from .merge import merge_wallets
 
 
 # Names typed in the trade command, mapped to the stored trophy names.
-ANIMAL_ITEMS = {"rabbit": "rabbit", "duck": "duck", "deer": "deer", "boar": "boar", "stag": "golden stag"}
+ANIMAL_ITEMS = {"rabbit": "rabbit", "duck": "duck", "deer": "deer", "boar": "boar",
+                "wolf": "wolf", "bear": "bear", "stag": "golden stag"}
 
 
 class EconomyError(Exception):
@@ -60,7 +61,9 @@ class Wallets:
         row = db.execute("SELECT balance, data FROM wallets WHERE guild_id = ? AND user_id = ?",
                          (guild_id, user_id)).fetchone()
         wallet = {"balance": 0, "daily_at": 0, "streak": 0, "cooked_at": 0, "delivered_at": 0, "goal_day": 0, "goal_count": 0, "weapon": "slingshot",
-                  "weapons": ["slingshot"], "trophies": {}, "hunted_at": 0, "uses": {}, "dishes": [], "upgrades": {}, "xp": 0}
+                  "weapons": ["slingshot"], "trophies": {}, "hunted_at": 0, "uses": {}, "dishes": [], "upgrades": {}, "xp": 0,
+                  "hunt_area": None, "kitchen": None, "deliver_place": None,
+                  "backgrounds": ["default"], "background": "default", "frames": ["none"], "frame": "none"}
         if row:
             wallet.update(json.loads(row[1]), balance=row[0])
         return wallet
@@ -100,7 +103,9 @@ class Wallets:
             ready = wallet["cooked_at"] + kitchen.cook_wait(wallet["upgrades"])
             if now < ready:
                 raise EconomyError(f"Your stove is still hot. Cook again <t:{int(ready) + 1}:R>.", until=ready)
-            dish, rarity, pay = kitchen.cook(wallet["upgrades"])
+            econ_level = ranks.level_of(wallet["xp"])
+            chosen_kitchen = wallet.get("kitchen")
+            dish, rarity, pay = kitchen.cook(wallet["upgrades"], level=econ_level, kitchen_name=chosen_kitchen)
             new = dish not in wallet["dishes"]
             bonus = 0
             if new:
@@ -114,9 +119,11 @@ class Wallets:
             goal = kitchen.GOAL_BONUS if count == kitchen.GOAL_COOKS else 0
             wallet["balance"] += goal
             wallet["balance"] += pay + bonus
-            ranks.gain(wallet, ranks.COOK_XP)
+            xp_mult = 1 + 0.2 * wallet["upgrades"].get("wok", 0)
+            ranks.gain(wallet, ranks.COOK_XP, multiplier=xp_mult)
             return dict(dish=dish, rarity=rarity, pay=pay, bonus=bonus, new=new,
                         found=len(wallet["dishes"]), goal=goal, balance=wallet["balance"],
+                        kitchen=kitchen.kitchen_for(econ_level, chosen_kitchen)[0],
                         next=now + kitchen.cook_wait(wallet["upgrades"]))
         return self._change(guild_id, user_id, action)
 
@@ -125,11 +132,12 @@ class Wallets:
             ready = wallet["delivered_at"] + kitchen.DELIVER_WAIT
             if now < ready:
                 raise EconomyError(f"Your scooter needs a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
-            pay = rng.randint(*kitchen.DELIVER_PAY)
+            econ_level = ranks.level_of(wallet["xp"])
+            place, pay = kitchen.deliver_place(econ_level, rng, chosen=wallet.get("deliver_place"))
             wallet["delivered_at"] = now
             wallet["balance"] += pay
             ranks.gain(wallet, ranks.DELIVER_XP)
-            return pay, wallet["balance"]
+            return pay, wallet["balance"], place
         return self._change(guild_id, user_id, action)
 
     def coinflip(self, guild_id, user_id, bet, guess, rng=random):
@@ -146,6 +154,9 @@ class Wallets:
     def arm(self, guild_id, user_id, weapon):
         """Equip a weapon, buying it first if needed. Returns what it cost."""
         def action(db, wallet):
+            req = games.WEAPON_LEVELS.get(weapon, 0)
+            if weapon not in wallet["weapons"] and ranks.level_of(wallet["xp"]) < req:
+                raise EconomyError(f"Reach economy level **{req}** to unlock {weapon}.")
             price = 0 if weapon in wallet["weapons"] else games.WEAPONS[weapon][0]
             if price > wallet["balance"]:
                 raise EconomyError(f"You need {kitchen.coins(price - wallet['balance'])} more for that.")
@@ -236,6 +247,9 @@ class Wallets:
     def buy(self, guild_id, user_id, key):
         def action(db, wallet):
             name, _, prices = kitchen.UPGRADES[key]
+            req = kitchen.UPGRADE_LEVELS.get(key, 0)
+            if ranks.level_of(wallet["xp"]) < req:
+                raise EconomyError(f"Reach economy level **{req}** to unlock {name.lower()}.")
             level = wallet["upgrades"].get(key, 0)
             if level >= len(prices):
                 raise EconomyError(f"Your {name.lower()} is already at the top level.")
@@ -270,6 +284,41 @@ class Wallets:
     def agree(self, guild_id, user_id, version):
         self._run("INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)", GLOBAL, user_id, version)
 
+    def buy_cosmetic(self, guild_id, user_id, kind, key):
+        """Buy or equip a rank card background or icon decoration."""
+        catalog = cosmetics.BACKGROUNDS if kind == "backgrounds" else cosmetics.FRAMES
+        owned_field = "backgrounds" if kind == "backgrounds" else "frames"
+        active_field = "background" if kind == "backgrounds" else "frame"
+
+        def action(db, wallet):
+            owned = wallet.setdefault(owned_field, ["default" if kind == "backgrounds" else "none"])
+            name = catalog[key][0]
+            price = catalog[key][2]
+            if key in owned:
+                wallet[active_field] = key
+                return name, 0, wallet["balance"]
+            if wallet["balance"] < price:
+                raise EconomyError(f"You need {kitchen.coins(price - wallet['balance'])} more for {name}.")
+            wallet["balance"] -= price
+            owned.append(key)
+            wallet[active_field] = key
+            return name, price, wallet["balance"]
+        return self._change(guild_id, user_id, action)
+
+    def grant_task_reward(self, guild_id, user_id, coins_amount, xp_amount):
+        """Pay out task coins and XP (with level-up bonuses)."""
+        def action(db, wallet):
+            wallet["balance"] += coins_amount
+            ranks.gain(wallet, xp_amount, multiplier=1.0)
+            return wallet["balance"]
+        return self._change(guild_id, user_id, action)
+
+    def set_choice(self, guild_id, user_id, field, value):
+        """Save the user's preferred hunt_area, kitchen, or deliver_place."""
+        def action(db, wallet):
+            wallet[field] = value
+        self._change(guild_id, user_id, action)
+
     def place(self, guild_id, user_id):
         """Position on the richest list, or None without any coins."""
         balance = self.wallet(guild_id, user_id)["balance"]
@@ -287,12 +336,19 @@ class Wallets:
             return wallet["balance"]
         return self._change(guild_id, user_id, action)
 
-    def top_xp(self, limit=10):
+    def top_xp(self, limit=10, offset=0):
         """(user_id, economy XP), highest first."""
         return self._run("SELECT user_id, json_extract(data, '$.xp') AS xp FROM wallets "
-                         "WHERE guild_id = ? AND xp > 0 ORDER BY xp DESC, user_id LIMIT ?", GLOBAL, limit)
+                         "WHERE guild_id = ? AND xp > 0 ORDER BY xp DESC, user_id LIMIT ? OFFSET ?",
+                         GLOBAL, limit, offset)
 
-    def richest(self, guild_id, limit=10):
+    def richest(self, guild_id, limit=10, offset=0):
         with closing(sqlite3.connect(self.path)) as db:
-            return db.execute("SELECT user_id, balance FROM wallets WHERE guild_id = ? AND balance > 0 "
-                              "ORDER BY balance DESC LIMIT ?", (GLOBAL, limit)).fetchall()
+            return db.execute("SELECT user_id, balance, json_extract(data, '$.xp') FROM wallets "
+                              "WHERE guild_id = ? AND balance > 0 "
+                              "ORDER BY balance DESC, user_id ASC LIMIT ? OFFSET ?",
+                              (GLOBAL, limit, offset)).fetchall()
+
+    def economy_count(self, by="coins"):
+        col = "balance > 0" if by == "coins" else "json_extract(data, '$.xp') > 0"
+        return self._run(f"SELECT COUNT(*) FROM wallets WHERE guild_id = ? AND {col}", GLOBAL)[0][0]

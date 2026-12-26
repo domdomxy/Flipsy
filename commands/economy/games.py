@@ -16,29 +16,55 @@ WEAPONS = {
 }
 # How many hunts a bought weapon lasts. The free slingshot never breaks.
 DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 20}
+WEAPON_LEVELS = {"slingshot": 0, "bow": 0, "shotgun": 3, "rifle": 6}
 # name: (how often it appears, pay, chance it moves after your turn)
 ANIMALS = {
     "rabbit": (40, 60, 0.20),
     "duck": (30, 80, 0.25),
     "deer": (18, 200, 0.15),
     "boar": (10, 300, 0.12),
+    "wolf": (12, 450, 0.22),
+    "bear": (6, 700, 0.18),
     "golden stag": (2, 1200, 0.35),
 }
+HUNT_AREAS = (
+    (0, "Whispering Woods", 1.0, ("rabbit", "duck", "deer")),
+    (2, "Misty Marsh", 1.25, ("duck", "deer", "boar")),
+    (5, "Highland Ridge", 1.5, ("deer", "boar", "wolf", "golden stag")),
+    (8, "Dragon's Hollow", 2.0, ("boar", "wolf", "bear", "golden stag")),
+)
+
+
+def unlocked_areas(level):
+    """All (req_level, area name, pay multiplier, animal pool) unlocked at this economy level."""
+    return [entry for entry in HUNT_AREAS if level >= entry[0]]
+
+
+def hunt_area(level, chosen=None):
+    """(area name, pay multiplier, animal pool) for chosen area if unlocked, else highest unlocked."""
+    unlocked = unlocked_areas(level)
+    if chosen:
+        for _, name, mult, pool in unlocked:
+            if name == chosen:
+                return name, mult, pool
+    _, name, mult, pool = unlocked[-1]
+    return name, mult, pool
 
 
 class Hunt:
-    def __init__(self, weapon, rng=random):
+    def __init__(self, weapon, rng=random, level=0, area=None):
         self.rng = rng
         self.weapon = weapon
         _, self.shots, self.accuracy, self.spread = WEAPONS[weapon]
-        self.animal = rng.choices(list(ANIMALS), [a[0] for a in ANIMALS.values()])[0]
+        self.area, self.pay_multiplier, pool = hunt_area(level, area)
+        self.animal = rng.choices(pool, [ANIMALS[a][0] for a in pool])[0]
         self.aim = (COLUMNS // 2, ROWS // 2)
         self.target = self.aim
         while self.target == self.aim:
             self.target = (rng.randrange(COLUMNS), rng.randrange(ROWS))
         self.turns = HUNT_TURNS
         self.state = "playing"  # then "hit" or "escaped"
-        self.note = f"A {self.animal} appears. Line up your shot."
+        self.note = f"[{self.area}] A {self.animal} appears. Line up your shot."
 
     def _end_turn(self):
         self.turns -= 1
@@ -73,7 +99,7 @@ class Hunt:
 
     @property
     def pay(self):
-        return ANIMALS[self.animal][1] if self.state == "hit" else 0
+        return round(ANIMALS[self.animal][1] * self.pay_multiplier) if self.state == "hit" else 0
 
 
 def check_bet(bet):
@@ -129,6 +155,11 @@ class Blackjack:
         self.done = total(self.player) >= 21
 
     def stand(self):
+        self.done = True
+
+    def double_down(self):
+        self.bet *= 2
+        self.player.append(self.draw())
         self.done = True
 
     def settle(self):

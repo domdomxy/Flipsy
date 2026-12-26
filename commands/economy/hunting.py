@@ -11,7 +11,7 @@ from core.ui import make_embed, reply
 from ..catalog import meta
 from .profile import open_profile
 from .base import EconomyCog
-from .games import Hunt
+from .games import HUNT_TURNS, HUNT_WAIT, WEAPONS, Hunt, unlocked_areas
 from .hunt_art import render
 from .kitchen import coins
 
@@ -19,10 +19,43 @@ Weapon = Literal["slingshot", "bow", "shotgun", "rifle"]
 
 
 class HuntView(discord.ui.View):
-    def __init__(self, cog, ctx, hunt, left=None):
+    def __init__(self, cog, ctx, hunt, left=None, econ_level=0):
         super().__init__(timeout=90)
-        self.cog, self.ctx, self.hunt, self.left = cog, ctx, hunt, left
+        self.cog, self.ctx, self.hunt, self.left, self.econ_level = cog, ctx, hunt, left, econ_level
         self.message = None
+        areas = unlocked_areas(econ_level)
+        if len(areas) > 1:
+            select = discord.ui.Select(
+                row=3,
+                placeholder="Choose hunting area...",
+                options=[
+                    discord.SelectOption(
+                        label=name,
+                        value=name,
+                        description=f"{mult}x pay • {', '.join(pool)}",
+                        default=(name == hunt.area),
+                    )
+                    for _, name, mult, pool in areas
+                ],
+            )
+            select.callback = self.pick_area
+            self.add_item(select)
+
+    async def pick_area(self, interaction: discord.Interaction):
+        chosen = interaction.data["values"][0]
+        self.cog.wallets.set_choice(self.ctx.guild.id, self.ctx.author.id, "hunt_area", chosen)
+        fresh = self.hunt.turns == HUNT_TURNS and self.hunt.shots == WEAPONS[self.hunt.weapon][1]
+        if fresh and self.hunt.state == "playing":
+            self.hunt = Hunt(self.hunt.weapon, level=self.econ_level, area=chosen)
+            for item in self.children:
+                if isinstance(item, discord.ui.Select):
+                    for opt in item.options:
+                        opt.default = opt.value == chosen
+            embed, file = self.page()
+            await interaction.response.edit_message(embed=embed, attachments=[file], view=self)
+            return
+        await interaction.response.send_message(
+            f"Hunting area set to **{chosen}** for your next hunt.", ephemeral=True)
 
     def page(self):
         hunt = self.hunt
@@ -33,7 +66,7 @@ class HuntView(discord.ui.View):
             lines.append(f"Your {hunt.weapon} has {self.left} hunt(s) left after this one.")
         if hunt.state == "hit":
             lines.append(f"You earned {coins(hunt.pay)}.")
-        embed = make_embed(self.ctx, "The hunt", "\n".join(lines), "brand")
+        embed = make_embed(self.ctx, f"The hunt — {hunt.area}", "\n".join(lines), "brand")
         embed.set_image(url="attachment://hunt.png")
         return embed, discord.File(render(hunt), "hunt.png")
 
@@ -113,18 +146,23 @@ class Hunting(EconomyCog):
         if key in self.hunting:
             await reply(ctx, "Hunt", "Finish your current hunt first.", "warning")
             return
-        result = await self.attempt(ctx, self.wallets.start_hunt, ctx.author.id, time.time())
+        now = time.time()
+        result = await self.attempt(ctx, self.wallets.start_hunt, ctx.author.id, now)
         if result is None:
             return
         weapon, left = result
         self.hunting.add(key)
         try:
-            view = HuntView(self, ctx, Hunt(weapon), left)
+            econ_level = self.economy_level(ctx)
+            chosen_area = self.wallets.wallet(ctx.guild.id, ctx.author.id).get("hunt_area")
+            view = HuntView(self, ctx, Hunt(weapon, level=econ_level, area=chosen_area), left, econ_level)
             embed, file = view.page()
             view.message = await ctx.send(embed=embed, file=file, view=view)
         except Exception:
             self.hunting.discard(key)
             raise
+        self.record_task(ctx, "hunt")
+        await self.schedule_reminder(ctx, "hunt", now + HUNT_WAIT, message=view.message)
 
     @commands.hybrid_command(name="armory", aliases=["weapons"], **meta("armory"))
     @commands.guild_only()

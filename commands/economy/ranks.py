@@ -24,9 +24,11 @@ def progress(xp):
     return level, xp - xp_needed(level), xp_needed(level + 1) - xp_needed(level)
 
 
-def gain(wallet, amount):
-    """Add XP to a wallet and pay the bonus for every level passed."""
+def gain(wallet, amount, multiplier=1.0):
+    """Add level-scaled XP to a wallet and pay the bonus for every level passed."""
     before = level_of(wallet["xp"])
-    wallet["xp"] += amount
+    earned = max(1, round(amount * (1 + 0.15 * before) * multiplier))
+    wallet["xp"] += earned
     for level in range(before + 1, level_of(wallet["xp"]) + 1):
         wallet["balance"] += level * LEVEL_BONUS
+    return earned
