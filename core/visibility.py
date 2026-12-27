@@ -13,6 +13,7 @@ PRIVATE_GROUPS = {
 
 # Only these exact commands.
 PRIVATE_COMMANDS = {
+    "status",
     "clear", "snipe clear",
     "economyrules", "cooldowns", "reminders", "gift", "take",
     "tz set", "tz remove",

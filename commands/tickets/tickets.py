@@ -89,6 +89,18 @@ class Tickets(commands.Cog):
             lines += ["", f"**Open tickets ({len(waiting)})**", *waiting[:20]]
         await reply(ctx, "Tickets", "\n".join(lines))
 
+    async def open_desk(self, guild, staff, channel):
+        """Turn tickets on: make the category if needed and post the button."""
+        settings = self.store.settings(guild.id)
+        category = settings and guild.get_channel(settings["category_id"] or 0)
+        if category is None:
+            category = (discord.utils.get(guild.categories, name="Tickets")
+                        or await guild.create_category("Tickets", reason="Ticket setup"))
+        self.store.configure(guild.id, category.id, staff.id)
+        message = await channel.send(embed=panel_embed(self.bot, guild, self.store),
+                                     view=self.service.make_panel(guild.id))
+        self.store.save_panel_location(guild.id, channel.id, message.id)
+
     @ticket.command(name="setup", **meta("ticket setup"))
     @commands.guild_only()
     @admin
@@ -104,15 +116,7 @@ class Tickets(commands.Cog):
             await reply(ctx, "Tickets", f"I can't post embeds in {channel.mention}.", "warning")
             return
         await ctx.defer(ephemeral=True)
-        settings = self.store.settings(ctx.guild.id)
-        category = settings and ctx.guild.get_channel(settings["category_id"] or 0)
-        if category is None:
-            category = (discord.utils.get(ctx.guild.categories, name="Tickets")
-                        or await ctx.guild.create_category("Tickets", reason="Ticket setup"))
-        self.store.configure(ctx.guild.id, category.id, staff.id)
-        message = await channel.send(embed=panel_embed(self.bot, ctx.guild, self.store),
-                                     view=self.service.make_panel(ctx.guild.id))
-        self.store.save_panel_location(ctx.guild.id, channel.id, message.id)
+        await self.open_desk(ctx.guild, staff, channel)
         await reply(ctx, "Tickets", f"Ticket button posted in {channel.mention}.", "success")
 
     @ticket.command(name="panel", **meta("ticket panel"))

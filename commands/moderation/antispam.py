@@ -13,6 +13,7 @@ from core.spamstore import SpamStore
 from core.ui import reply
 
 from ..catalog import meta
+from .log_embeds import spam_log
 from .logs import announce, post_log
 
 REPEATS = 4            # the same message this many times...
@@ -110,10 +111,10 @@ class AntiSpam(commands.Cog):
         member = message.author
         try:
             await member.timeout(datetime.timedelta(seconds=seconds), reason=f"Anti-spam: {reason}")
-            action = f"Timed out for {format_duration(seconds)}"
+            timed_out = True
         except discord.HTTPException as error:
             print(f"Anti-spam could not time out {member.id}: {error}")
-            action = "Messages deleted (I couldn't time them out)"
+            timed_out = False
         await delete(messages)
         try:
             await message.channel.send(
@@ -121,8 +122,23 @@ class AntiSpam(commands.Cog):
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[member]))
         except discord.HTTPException as error:
             print(f"Anti-spam could not post a warning: {error}")
-        await post_log(self.bot, message.guild, "antispam", "Spam stopped", target=member, reason=reason,
-                       fields=[("Action", action), ("Channel", message.channel.mention)])
+        await self.log(message, member, reason, len(messages), seconds if timed_out else None)
+
+    async def log(self, message, member, reason, count, seconds):
+        """Staff get the details; public channels only hear about a timeout that happened."""
+        span = format_duration(seconds) if seconds else None
+        action = (f"was timed out for **{span}**" if span else
+                  "had messages deleted, but I couldn't time them out")
+        await post_log(self.bot, message.guild, "antispam", "Spam stopped", embed=spam_log(
+            member, "Spam stopped", action, reason,
+            extra=f"{count} message{'' if count == 1 else 's'} caught in {message.channel.mention}"))
+        if span:
+            # If spam entries are switched off, "all" channels still need to hear of the timeout.
+            modlog = self.bot.get_cog("ModLog")
+            detailed = modlog and "antispam" not in modlog.store.disabled_logs(message.guild.id)
+            await post_log(self.bot, message.guild, "timeout", "Member timed out", public_only=detailed,
+                           target=member,  # tags them above the public entry
+                           embed=spam_log(member, "Member timed out", action, "Spamming"))
 
     # ---- Commands
 

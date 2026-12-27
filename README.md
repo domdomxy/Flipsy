@@ -124,6 +124,10 @@ Members must agree to the rules (**I agree** button) before using any economy co
 - After a cooldown notice, repeats of that command are ignored until the cooldown ends.
 - `!economyrules` (`!erules`) - the rules and a how-to-play guide. The guide is in `commands/economy/rules.py`.
 
+## Server invites
+
+The owner-only `!servers` panel has a **Get invite** button on each server's details screen. It uses the public vanity link if there is one, otherwise it creates a single-use invite that expires in an hour and shows in that server's audit log.
+
 ## Command limit
 
 Anyone using more than 5 commands in 10 seconds is told to slow down. Change `LIMIT` and `WINDOW` in `core/ratelimit.py`.

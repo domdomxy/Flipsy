@@ -28,10 +28,13 @@ def usable(channel, guild):
             and allowed.view_channel and allowed.send_messages and allowed.embed_links)
 
 
-async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embeds=(), **details):
+async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embeds=(),
+                   embed=None, public_only=False, **details):
     """Post to the log channels for this kind, if it is on. Never fails the command that called it.
 
     details are passed to build_log: target, moderator, reason and fields.
+    A ready-made embed replaces their layout; a target still gets tagged. public_only leaves out
+    channels that show everything, for when they already get a fuller private entry.
     """
     cog = bot.get_cog("ModLog")
     if cog is None:
@@ -41,14 +44,14 @@ async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embed
     group = "public" if kind in PUBLIC_KINDS else "private"
     if group == "public":  # punishments never name the staff member
         details.pop("moderator", None)
-    message = {"embed": build_log(kind, title, **details)}
+    message = {"embed": embed or build_log(kind, title, **details)}
     target = details.get("target")
     if target is not None:  # a mention only notifies when it is outside the embed
         message["content"] = f"<@{target.id}>"
         message["allowed_mentions"] = discord.AllowedMentions(
             everyone=False, roles=False, users=[discord.Object(target.id)])
     for channel_id, shows in cog.store.log_targets(guild.id).items():
-        if shows not in ("all", group):
+        if shows not in ((group,) if public_only else ("all", group)):
             continue
         channel = guild.get_channel(channel_id)
         if channel is None or channel_id == skip_channel_id:

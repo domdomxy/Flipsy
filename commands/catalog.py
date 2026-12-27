@@ -54,6 +54,8 @@ COMMANDS = {
     "modlog": _entry("moderation", "Choose where moderation logs go and what gets logged.",
                      "[status|set|reset|enable|disable]", "Administrator",
                      ["{prefix}modlog set #logs", "{prefix}modlog disable clear"]),
+    "status": _entry("moderation", "See which server features are on, and change them.",
+        permissions="Manage Server", examples=["{prefix}status"]),
     "modlog status": _entry("moderation", "Show the log channel and enabled log types.",
                             permissions="Administrator", examples=["{prefix}modlog status"]),
     "modlog set": _entry("moderation", "Set or change the moderation log channel.",

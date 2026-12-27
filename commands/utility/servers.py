@@ -32,6 +32,23 @@ async def send_farewell(bot, guild):
         print(f"Could not send the farewell message in {guild.id}: {error}")
 
 
+async def server_invite(guild):
+    """(link, note) for a server, or (None, why not)."""
+    if guild.vanity_url:
+        return guild.vanity_url, "This is the server's public link."
+    channels = [guild.system_channel, guild.rules_channel, *guild.text_channels]
+    for channel in channels:
+        if channel is None or not channel.permissions_for(guild.me).create_instant_invite:
+            continue
+        try:  # short-lived, and the reason shows in the server's audit log
+            invite = await channel.create_invite(
+                max_age=3600, max_uses=1, unique=True, reason="Requested by the bot owner")
+        except discord.HTTPException:
+            continue
+        return invite.url, f"Made in #{channel.name}. It works once and expires in 1 hour."
+    return None, "I don't have permission to create an invite there."
+
+
 SORTS = {  # key: (label, sort key, newest or largest first)
     "members": ("Most members", lambda guild: guild.member_count or 0, True),
     "newest": ("Recently joined", lambda guild: guild.me.joined_at.timestamp() if guild.me.joined_at else 0, True),
@@ -121,6 +138,7 @@ class ServersView(discord.ui.View):
             return
         if self.selected:
             self.add_button("Back", plain, self.back)
+            self.add_button("Get invite", discord.ButtonStyle.primary, self.get_invite)
             self.add_button("Leave", danger, self.ask_leave)
             self.add_button("Leave and blacklist", danger, self.ask_blacklist)
             return
@@ -234,6 +252,12 @@ class ServersView(discord.ui.View):
     async def back(self, interaction):
         self.selected = None
         await self.update(interaction)
+
+    async def get_invite(self, interaction):
+        guild = self.selected
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        link, note = await server_invite(guild)
+        await interaction.followup.send(f"{link}\n{note}" if link else note, ephemeral=True)
 
     async def ask_leave(self, interaction):
         self.action = "leave"

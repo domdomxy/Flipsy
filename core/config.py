@@ -30,6 +30,7 @@ EXTENSIONS = (
     "commands.fun.fun",
     "commands.general.general",
     "commands.general.help",
+    "commands.general.status",
     "commands.general.welcome",
     "commands.levels.levels",
     "commands.moderation.logs",

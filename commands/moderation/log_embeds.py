@@ -56,6 +56,18 @@ def transcript(messages):
     return embeds
 
 
+def spam_log(member, title, action, reason, *, extra=None):
+    """A compact entry: one sentence on what happened, the reason quoted under it."""
+    text = f"<@{member.id}> {action}.\n> {reason}"
+    if extra:
+        text += f"\n\n-# {extra}"
+    embed = discord.Embed(description=text, color=ORANGE, timestamp=discord.utils.utcnow())
+    embed.set_author(name=title)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.set_footer(text=f"{member} · {member.id}")
+    return embed
+
+
 def build_log(kind, title, *, target=None, moderator=None, reason=None, fields=()):
     """target is a user or member (or just an object with an id); fields are (name, value)."""
     embed = discord.Embed(color=COLORS[kind], timestamp=discord.utils.utcnow())
