@@ -46,7 +46,9 @@ class HuntView(discord.ui.LayoutView):
         hunt = self.hunt
         heading = f"### {hunt.area}\n{hunt.note}"
         if hunt.state == "hit":
-            heading += f"\nYou earned {coins(hunt.pay)}."
+            used = (f"{hunt.fired} shot{'' if hunt.fired == 1 else 's'}, "
+                    f"{hunt.moves} move{'' if hunt.moves == 1 else 's'}")
+            heading += f"\nYou earned {coins(hunt.pay)}.\n-# {used}: {hunt.bonus:.0%} of the base reward"
         details = [self.ctx.author.display_name, hunt.weapon.title()]
         if hunt.state == "playing":
             details.append(f"{hunt.shots} shot{'s' if hunt.shots != 1 else ''}")

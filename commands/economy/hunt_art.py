@@ -376,3 +376,20 @@ def render(hunt):
     image.save(data, "PNG")
     data.seek(0)
     return data
+
+
+def render_habitat(area, animal):
+    """The map an animal lives on, with the animal standing in it. Used by !item."""
+    image = Image.new("RGB", (W * S, H * S))
+    d = Pen(image)
+    scenery, _ = SCENES[area]
+    scenery(d)
+    x, y = W // 2, TOP + 115
+    d.ellipse([x - 90, y + 50, x + 90, y + 82], fill=(0, 0, 0, 70))
+    sprite = _sprite(animal)
+    sprite = sprite.resize((round(sprite.width * 1.5), round(sprite.height * 1.5)), Image.LANCZOS)
+    image.paste(sprite, (x * S - sprite.width // 2, y * S - sprite.height // 2), sprite)
+    data = io.BytesIO()
+    image.resize((W, H), Image.LANCZOS).crop((0, 60, W, 440)).save(data, "PNG")
+    data.seek(0)
+    return data

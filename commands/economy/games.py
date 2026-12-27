@@ -6,6 +6,12 @@ from .kitchen import MAX_BET
 HUNT_WAIT = 25
 COLUMNS, ROWS = 5, 3
 HUNT_TURNS = 12
+# The reward depends on how cleanly the animal was caught.
+CLEAN_BONUS = 1.25   # one shot, with no more moves than FREE_MOVES
+FREE_MOVES = 3       # enough to reach any square from where the aim starts
+MOVE_COST = 0.05     # off for each move beyond those
+SHOT_COST = 0.20     # off for each shot after the first
+LOWEST_BONUS = 0.50
 
 # name: (price, shots, hit chance, reaches neighbouring squares)
 WEAPONS = {
@@ -69,6 +75,7 @@ class Hunt:
         while self.target == self.aim:
             self.target = (rng.randrange(COLUMNS), rng.randrange(ROWS))
         self.turns = HUNT_TURNS
+        self.moves = self.fired = 0
         self.state = "playing"  # then "hit" or "escaped"
         article = "An" if self.animal[0] in "aeiou" else "A"
         self.note = f"{article} {self.animal} appears. Line up your shot."
@@ -89,12 +96,14 @@ class Hunt:
             x, y = self.aim
             self.aim = (min(max(x + dx, 0), COLUMNS - 1), min(max(y + dy, 0), ROWS - 1))
             self.note = "You shift your aim."
+            self.moves += 1
             self._end_turn()
 
     def shoot(self):
         if self.state != "playing":
             return
         self.shots -= 1
+        self.fired += 1
         distance = abs(self.aim[0] - self.target[0]) + abs(self.aim[1] - self.target[1])
         in_reach = distance <= (1 if self.spread else 0)
         if in_reach and self.rng.random() < self.accuracy:
@@ -105,8 +114,16 @@ class Hunt:
         self._end_turn()
 
     @property
+    def bonus(self):
+        """What the moves and shots used so far multiply the reward by."""
+        cost = MOVE_COST * max(0, self.moves - FREE_MOVES) + SHOT_COST * max(0, self.fired - 1)
+        return round(max(LOWEST_BONUS, CLEAN_BONUS - cost), 2)
+
+    @property
     def pay(self):
-        return round(ANIMALS[self.animal][1] * self.pay_multiplier) if self.state == "hit" else 0
+        if self.state != "hit":
+            return 0
+        return round(ANIMALS[self.animal][1] * self.pay_multiplier * self.bonus)
 
 
 def check_bet(bet):

@@ -30,7 +30,7 @@ def guide(prefix):
          f"{command('cook')} cooks a dish every {kitchen.COOK_WAIT} seconds; "
          f"{kitchen.GOAL_COOKS} a day earns a {kitchen.GOAL_BONUS} bonus.\n"
          f"{command('deliver')} delivers an order.\n"
-         f"{command('hunt')}: aim with the arrows, then shoot.\n"
+         f"{command('hunt')}: aim with the arrows, then shoot. Fewer moves and shots pay more.\n"
          f"{command('tasks')} has daily, weekly and monthly rewards."),
         ("Upgrade",
          f"{command('shop')} sells weapons, kitchen tools and cosmetics.\n"

@@ -6,7 +6,7 @@ import discord
 from core.box import container, disable
 from core.ui import build_embed
 
-from . import cosmetics, games, kitchen, pictures, ranks
+from . import cosmetics, games, item_art, kitchen, pictures, ranks
 from .icons import ITEMS, LOOKS
 from .item_ids import CODES
 from .item_info import name_of
@@ -228,15 +228,7 @@ class ShopView(discord.ui.LayoutView):
 
     async def preview(self, member):
         """The buyer's own rank card (or leaderboard) wearing the picked item, with sample numbers."""
-        from commands.levels.cards import create_leaderboard_card, create_rank_card  # cards imports this package
-        if self.category == "boards":
-            image = await create_leaderboard_card(
-                self.guild, [(member.id, 250, 250)], 0, board=self.picked.key)
-            return discord.File(image, filename="preview.png")
-        wallet = self.wallet()
-        look = {"background": wallet.get("background", "default"), "frame": wallet.get("frame", "none")}
-        look["background" if self.category == "backgrounds" else "frame"] = self.picked.key
-        image = await create_rank_card(member, 5, 60, 100, (1, 1, 250), **look)
+        image = await item_art.picture(self.category, self.picked.key, member, self.guild, self.wallet())
         return discord.File(image, filename="preview.png")
 
     async def interaction_check(self, interaction):

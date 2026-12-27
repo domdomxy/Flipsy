@@ -12,13 +12,13 @@ from core.ui import COLORS, make_embed, reply
 
 from .icons import named
 from ..catalog import meta
-from . import kitchen, kitchen_art, ranks
+from . import delivery_art, hunt_art, item_art, kitchen, kitchen_art, ranks
 from .base import EconomyCog
 from .confirm import confirm
 from .games import check_bet
 from .inventory import open_inventory
 from .item_ids import CODES
-from .item_info import WHERE, animal_card, card as item_card, find, find_animal
+from .item_info import WHERE, animal_card, card as item_card, find, find_animal, home_of
 from .kitchen import MAX_BET, coins
 from .profile import open_profile
 from .shop import ShopView, offers, purchase
@@ -274,11 +274,14 @@ class Economy(EconomyCog):
         return category, key, offers(self.wallets.wallet(ctx.guild.id, ctx.author.id), category)[key]
 
     async def show_item(self, ctx, category, key, notice=None):
+        await ctx.defer()  # a preview can take longer than Discord's 3 seconds
         wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
         embed = item_card(ctx, wallet, offers(wallet, category)[key], category)
         if notice:
             embed.title = f"{notice}: {embed.title}"
-        await ctx.send(embed=embed)
+        embed.set_image(url="attachment://item.png")
+        image = await item_art.picture(category, key, ctx.author, ctx.guild, wallet)
+        await ctx.send(embed=embed, file=discord.File(image, "item.png"))
 
     @commands.hybrid_command(name="item", aliases=["it"], **meta("item"))
     @commands.guild_only()
@@ -287,7 +290,8 @@ class Economy(EconomyCog):
         animal = find_animal(item)
         if animal:
             wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
-            await ctx.send(embed=animal_card(ctx, wallet, animal))
+            picture = discord.File(hunt_art.render_habitat(home_of(animal)[1], animal), "habitat.png")
+            await ctx.send(embed=animal_card(ctx, wallet, animal), file=picture)
             return
         found = await self.one_item(ctx, "Item", item)
         if found:
@@ -377,6 +381,9 @@ class Economy(EconomyCog):
             embed.add_field(name="Balance", value=coins(balance))
             embed.add_field(name="Next order", value=f"<t:{int(ready) + 1}:R>")
 
+            embed.set_image(url="attachment://delivery.png")
+            picture = discord.File(delivery_art.render(place), "delivery.png")
+
             unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)
             if len(unlocked) > 1:
                 choices = [(name, f"{low}-{high} noodles, {kitchen.deliver_wait(name) // 60} min")
@@ -384,7 +391,7 @@ class Economy(EconomyCog):
                 view = LocationSelectView(embed, self.wallets, ctx.author.id, "deliver_place", choices, place)
             else:
                 view = box(embed)
-            await ctx.send(view=view)
+            await ctx.send(file=picture, view=view)
             self.record_task(ctx, "deliver")
             await self.schedule_reminder(ctx, "deliver", ready)
 
