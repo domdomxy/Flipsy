@@ -151,7 +151,7 @@ COMPLIMENTS = [
     "{target}, your humor always lands at the exact right moment!",
 ]
 
-RPS_CHOICES = {"rock": "🪨", "paper": "📄", "scissors": "✂️"}
+RPS_CHOICES = {"rock": "Rock", "paper": "Paper", "scissors": "Scissors"}
 RPS_BEATS = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
 
 DUEL_MOVES = [
@@ -203,9 +203,9 @@ class RpsView(discord.ui.View):
         if p1 == p2:
             outcome = "It's a **tie**!"
         elif RPS_BEATS[p1] == p2:
-            outcome = f"🏆 {self.challenger.mention} wins!"
+            outcome = f"{self.challenger.mention} wins!"
         else:
-            outcome = f"🏆 {self.opponent.mention} wins!"
+            outcome = f"{self.opponent.mention} wins!"
 
         for item in self.children:
             item.disabled = True
@@ -214,23 +214,23 @@ class RpsView(discord.ui.View):
         embed = discord.Embed(
             title="Rock Paper Scissors — Result",
             description=(
-                f"{self.challenger.mention}: {RPS_CHOICES[p1]} **{p1.title()}**\n"
-                f"{self.opponent.mention}: {RPS_CHOICES[p2]} **{p2.title()}**\n\n"
+                f"{self.challenger.mention}: **{RPS_CHOICES[p1]}**\n"
+                f"{self.opponent.mention}: **{RPS_CHOICES[p2]}**\n\n"
                 f"{outcome}"
             ),
             color=discord.Color.from_rgb(88, 101, 242),
         )
         await interaction.response.edit_message(embed=embed, view=self)
 
-    @discord.ui.button(label="Rock", emoji="🪨", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Rock", style=discord.ButtonStyle.secondary)
     async def rock(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._choose(interaction, "rock")
 
-    @discord.ui.button(label="Paper", emoji="📄", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Paper", style=discord.ButtonStyle.secondary)
     async def paper(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._choose(interaction, "paper")
 
-    @discord.ui.button(label="Scissors", emoji="✂️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Scissors", style=discord.ButtonStyle.secondary)
     async def scissors(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._choose(interaction, "scissors")
 
@@ -257,7 +257,7 @@ class DuelView(discord.ui.View):
             item.disabled = True
         self.stop()
 
-    @discord.ui.button(label="Accept Duel", emoji="⚔️", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Accept Duel", style=discord.ButtonStyle.success)
     async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
         self._disable_all()
         hp = {self.challenger.id: 100, self.opponent.id: 100}
@@ -276,19 +276,19 @@ class DuelView(discord.ui.View):
             turn += 1
 
         if hp[self.challenger.id] == hp[self.opponent.id]:
-            winner_line = "🤝 Both fighters collapsed into a pile of noodles — it's a draw!"
+            winner_line = "Both fighters collapsed into a pile of noodles — it's a draw!"
         else:
             winner = self.challenger if hp[self.challenger.id] > hp[self.opponent.id] else self.opponent
-            winner_line = f"🏆 **{winner.mention}** wins the noodle duel!"
+            winner_line = f"**{winner.mention}** wins the noodle duel!"
 
         embed = discord.Embed(
-            title=f"⚔️ {self.challenger.display_name} vs {self.opponent.display_name}",
+            title=f"{self.challenger.display_name} vs {self.opponent.display_name}",
             description="\n".join(log) + f"\n\n{winner_line}",
             color=discord.Color.from_rgb(46, 204, 113),
         )
         await interaction.response.edit_message(embed=embed, view=self)
 
-    @discord.ui.button(label="Decline", emoji="🏳️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
         self._disable_all()
         embed = discord.Embed(
@@ -444,17 +444,17 @@ class Fun(commands.Cog):
         ship_name = n1[:max(2, len(n1) // 2)] + n2[len(n2) // 2:]
 
         if score >= 85:
-            verdict = "💞 Soulmates! Call the wedding planner."
+            verdict = "Soulmates! Call the wedding planner."
         elif score >= 60:
-            verdict = "💖 Great match! Definitely sharing noodles."
+            verdict = "Great match! Definitely sharing noodles."
         elif score >= 35:
-            verdict = "💛 Could work with a little effort!"
+            verdict = "Could work with a little effort!"
         else:
-            verdict = "💔 Better off as chaotic friends."
+            verdict = "Better off as chaotic friends."
 
         embed = make_embed(
             ctx,
-            f"💘 Ship: {ship_name}",
+            f"Ship: {ship_name}",
             f"{first.mention} × {second.mention}\n\n"
             f"`{_bar(score)}` **{score}%**\n{verdict}",
             "brand",
@@ -471,13 +471,13 @@ class Fun(commands.Cog):
         target = member or ctx.author
         score = random.randint(0, 100)
         if score >= 80:
-            status = "✨ Immaculate — radiating pure main-character energy."
+            status = "Immaculate — radiating pure main-character energy."
         elif score >= 50:
-            status = "😎 Pretty chill — cruising smoothly."
+            status = "Pretty chill — cruising smoothly."
         elif score >= 25:
-            status = "🫠 A little crusty — needs snacks and a nap."
+            status = "A little crusty — needs snacks and a nap."
         else:
-            status = "🚨 Vibe emergency — deploy emergency noodles immediately!"
+            status = "Vibe emergency — deploy emergency noodles immediately!"
 
         embed = make_embed(
             ctx,
@@ -504,7 +504,7 @@ class Fun(commands.Cog):
             return
         embed = make_embed(
             ctx,
-            "🪨📄✂️ Rock Paper Scissors",
+            "Rock Paper Scissors",
             f"{ctx.author.mention} challenged {member.mention}!\nBoth players, pick your move below.",
             "brand",
         )
@@ -526,7 +526,7 @@ class Fun(commands.Cog):
             return
         embed = make_embed(
             ctx,
-            "⚔️ Noodle Duel Challenge",
+            "Noodle Duel Challenge",
             f"{ctx.author.mention} challenged {member.mention} to a noodle duel!\n"
             f"{member.mention}, click **Accept Duel** or **Decline** below.",
             "brand",

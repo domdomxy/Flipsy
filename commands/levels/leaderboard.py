@@ -53,19 +53,21 @@ class LeaderboardView(discord.ui.View):
         self.previous_button.disabled = self.page <= 0
         self.next_button.disabled = self.page >= last_page
 
-    def _frames_for(self, user_ids):
+    def _styles_for(self, user_ids):
+        """Each member's equipped frame and background, as the card functions take them."""
+        wallets = {uid: self.wallets.wallet(self.guild.id, uid) for uid in user_ids}
         return {
-            uid: self.wallets.wallet(self.guild.id, uid).get("frame", "none")
-            for uid in user_ids
+            "frames": {uid: wallet.get("frame", "none") for uid, wallet in wallets.items()},
+            "backgrounds": {uid: wallet.get("background", "default") for uid, wallet in wallets.items()},
         }
 
     async def make_page_file(self):
         if self.mode == "rank":
             rows = self.store.leaderboard(self.guild.id, self.page, PAGE_SIZE, self.period)
             total = self.store.ranked_count(self.guild.id, self.period)
-            frames = self._frames_for([uid for uid, _, _ in rows])
+            styles = self._styles_for([uid for uid, _, _ in rows])
             image = await create_leaderboard_card(
-                self.guild, rows, self.page, total, PAGE_SIZE, self.period, frames=frames)
+                self.guild, rows, self.page, total, PAGE_SIZE, self.period, **styles)
         else:
             offset = self.page * PAGE_SIZE
             if self.period == "coins":
@@ -77,9 +79,9 @@ class LeaderboardView(discord.ui.View):
                 rows = [(uid, xp, xp) for uid, xp in raw]
                 total = self.wallets.economy_count("xp")
                 by = "econ_level"
-            frames = self._frames_for([uid for uid, _, _ in rows])
+            styles = self._styles_for([uid for uid, _, _ in rows])
             image = await create_economy_leaderboard_card(
-                self.guild, rows, self.page, total, PAGE_SIZE, by=by, frames=frames)
+                self.guild, rows, self.page, total, PAGE_SIZE, by=by, **styles)
         return discord.File(image, filename="leaderboard.png")
 
     async def show_page(self, interaction, page):

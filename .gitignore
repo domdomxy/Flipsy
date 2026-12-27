@@ -28,3 +28,5 @@ economy.db
 *.db
 *.db-wal
 *.db-shm
+# Downloaded background pictures
+assets/

@@ -13,6 +13,7 @@ from core.ui import build_embed, reply
 
 from ..catalog import meta
 from ..options import duration_suggestions, slowmode_suggestions
+from .log_embeds import transcript
 from .logs import announce, post_log
 
 MAX_SLOWMODE = 6 * 3600  # Discord's limit
@@ -174,7 +175,9 @@ class Channels(commands.Cog):
         await announce(
             ctx, "Messages cleared",
             f"Successfully deleted **{max(0, len(deleted) - own_message)} message(s)** from {ctx.channel.mention}.",
-            fields=clear_fields(ctx, deleted), delete_after=6)
+            fields=clear_fields(ctx, deleted), delete_after=6,
+            # The command itself isn't one of the cleared messages.
+            extra_embeds=transcript([m for m in deleted if ctx.interaction or m.id != ctx.message.id]))
 
     @commands.hybrid_command(**meta("lock"))
     @app_commands.default_permissions(manage_channels=True)

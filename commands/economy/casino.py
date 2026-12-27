@@ -163,9 +163,9 @@ class SlotsView(discord.ui.View):
         balance = self.cog.wallets.adjust(self.ctx.guild.id, self.ctx.author.id, self.bet * multiplier)
 
         frames = (
-            f"## ❔ | ❔ | ❔\nSpinning the reels...\n-# Bet: {coins(self.bet)}",
-            f"## {reels[0]} | ❔ | ❔\nSpinning...\n-# Bet: {coins(self.bet)}",
-            f"## {reels[0]} | {reels[1]} | ❔\nAlmost there...\n-# Bet: {coins(self.bet)}",
+            f"## ? | ? | ?\nSpinning the reels...\n-# Bet: {coins(self.bet)}",
+            f"## {reels[0]} | ? | ?\nSpinning...\n-# Bet: {coins(self.bet)}",
+            f"## {reels[0]} | {reels[1]} | ?\nAlmost there...\n-# Bet: {coins(self.bet)}",
         )
         if interaction is not None:
             await interaction.response.edit_message(
@@ -256,10 +256,10 @@ class RouletteView(discord.ui.View):
         balance = self.cog.wallets.adjust(self.ctx.guild.id, self.ctx.author.id, self.bet * multiplier)
 
         preview_num = random.randrange(37)
-        preview_dot = "🟢" if preview_num == 0 else "🔴" if preview_num in RED else "⚫"
+        preview_colour = "green" if preview_num == 0 else "red" if preview_num in RED else "black"
         spin_embed = make_embed(
             self.ctx, "Roulette",
-            f"## {preview_dot} {preview_num}\nSpinning the wheel for **{self.pick}** ({coins(self.bet)})...",
+            f"## {preview_num} {preview_colour}\nSpinning the wheel for **{self.pick}** ({coins(self.bet)})...",
             "brand",
         )
         if interaction is not None:
@@ -268,14 +268,13 @@ class RouletteView(discord.ui.View):
             self.message = await self.ctx.send(embed=spin_embed, view=self)
 
         await asyncio.sleep(0.75)
-        dot = {"red": "🔴", "black": "⚫", "green": "🟢"}[colour]
         outcome = "You win!" if multiplier else "You lose."
         kind = "success" if multiplier else "error"
         self.spinning = False
         self._sync_buttons()
         final = make_embed(
             self.ctx, "Roulette",
-            f"## {dot} {number}\n{outcome} You bet on **{self.pick}**.\n"
+            f"## {number} {colour}\n{outcome} You bet on **{self.pick}**.\n"
             f"Returned {coins(self.bet * multiplier)}, balance {coins(balance)}.",
             kind,
         )

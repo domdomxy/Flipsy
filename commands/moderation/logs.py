@@ -28,7 +28,7 @@ def usable(channel, guild):
             and allowed.view_channel and allowed.send_messages and allowed.embed_links)
 
 
-async def post_log(bot, guild, kind, title, *, skip_channel_id=None, **details):
+async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embeds=(), **details):
     """Post to the log channels for this kind, if it is on. Never fails the command that called it.
 
     details are passed to build_log: target, moderator, reason and fields.
@@ -55,6 +55,8 @@ async def post_log(bot, guild, kind, title, *, skip_channel_id=None, **details):
             continue
         try:  # one broken channel must not stop the others
             await channel.send(**message)
+            for embed in extra_embeds:  # sent one by one: together they could be too long
+                await channel.send(embed=embed)
         except discord.HTTPException as error:
             print(f"Could not post to the log channel {channel_id}: {error}")
 
@@ -71,14 +73,15 @@ async def post_bot_ban(bot, kind, title, **details):
         await post_log(bot, guild, kind, title, **details)
 
 
-async def announce(ctx, title, description, *, target=None, reason=None, fields=(), **send_options):
+async def announce(ctx, title, description, *, target=None, reason=None, fields=(), extra_embeds=(),
+                   **send_options):
     """Answer a moderation command with description, and log it from the structured details."""
     await reply(ctx, title, description, "success", **send_options)
     kind = (ctx.command.root_parent or ctx.command).name
     # A prefix command typed in the log channel already shows its reply there.
     skip = None if ctx.interaction else ctx.channel.id
     await post_log(ctx.bot, ctx.guild, kind, title, skip_channel_id=skip, target=target,
-                   moderator=ctx.author, reason=reason, fields=fields)
+                   moderator=ctx.author, reason=reason, fields=fields, extra_embeds=extra_embeds)
 
 
 class ModLog(commands.Cog):

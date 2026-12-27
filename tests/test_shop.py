@@ -25,3 +25,28 @@ class ShopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShopPageTests(unittest.TestCase):
+    def test_every_item_is_on_exactly_one_page(self):
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock
+
+        from commands.economy import shop
+        from commands.economy.store import Wallets
+
+        async def run():
+            with tempfile.TemporaryDirectory() as folder:
+                view = shop.ShopView(MagicMock(), Wallets(Path(folder) / "e.db"), MagicMock(), 1, "backgrounds")
+                seen = []
+                while True:
+                    view.refresh()
+                    seen += [option.value for option in view.children[1].options]
+                    next_button = next(c for c in view.children if getattr(c, "label", None) == "Next")
+                    if next_button.disabled:
+                        return seen
+                    view.page += 1
+
+        self.assertEqual(asyncio.run(run()), list(shop.cosmetics.BACKGROUNDS))

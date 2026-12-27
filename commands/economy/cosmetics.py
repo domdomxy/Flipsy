@@ -9,6 +9,20 @@ BACKGROUNDS = {
     "crimson": ("Crimson Ember", "Smoldering ruby and charcoal", 2500, ((178, 34, 52), (38, 18, 28)), "dots"),
     "royal": ("Royal Gold", "Rich gold fade into obsidian", 4000, ((186, 136, 36), (34, 28, 24)), "grid"),
     "galaxy": ("Cosmic Nebula", "Starry indigo and cosmic purple", 5000, ((44, 26, 98), (14, 16, 42)), "stars"),
+    # Noodlecore
+    "broth": ("Golden Broth", "Ramen strands in a rich broth", 3000, ((168, 92, 30), (74, 34, 18)), "noodles"),
+    "naruto": ("Narutomaki", "Pink fish-cake swirls", 3500, ((66, 42, 88), (30, 22, 48)), "naruto"),
+    "stall": ("Night Stall", "Bowls and chopsticks under red lanterns", 3500, ((150, 40, 44), (40, 18, 30)), "bowls"),
+    "ramen": ("Ramen Night", "A real bowl from a Tokyo shop", 6000, ((140, 84, 40), (46, 28, 18)), "image"),
+    "jiro": ("Loaded Bowl", "Piled high with toppings", 6500, ((150, 100, 50), (50, 30, 20)), "image"),
+    # Pictures (see pictures.py). The colours are used only if a picture can't be downloaded.
+    "wave": ("The Great Wave", "Hokusai's famous woodblock print", 6000, ((40, 72, 120), (16, 28, 52)), "image"),
+    "earthrise": ("Earthrise", "Earth seen from the Moon, Apollo 8", 7000, ((30, 40, 60), (8, 8, 12)), "image"),
+    "pillars": ("Pillars of Creation", "Hubble's view of the Eagle Nebula", 8000,
+                ((60, 90, 90), (50, 34, 24)), "image"),
+    "cliffs": ("Cosmic Cliffs", "Webb's view of the Carina Nebula", 9000, ((40, 80, 130), (120, 66, 34)), "image"),
+    "fuji": ("Red Fuji", "Hokusai's mountain on a clear morning", 7000, ((120, 60, 50), (40, 60, 90)), "image"),
+    "starry": ("The Starry Night", "Van Gogh's swirling sky", 10000, ((30, 50, 100), (16, 22, 48)), "image"),
 }
 
 # key: (name, description, price)
@@ -20,4 +34,9 @@ FRAMES = {
     "crown": ("Royal Crown", "Gold ring topped with a tiny crown", 3500),
     "starlight": ("Starlight", "Violet ring with orbiting sparkles", 4500),
     "rainbow": ("Prism Ring", "Full rainbow border around your icon", 6000),
+    "noodle": ("Noodle Twist", "Twisted ramen strands and chopsticks", 3000),
+    "narutomaki": ("Fish Cake", "A narutomaki charm on a cream ring", 3000),
+    "cat_ears": ("Cat Ears", "Soft ears on top of your icon", 4000),
+    "sakura": ("Sakura", "A ring of cherry blossoms", 4500),
+    "halo": ("Halo", "A golden halo and a soft white glow", 5000),
 }

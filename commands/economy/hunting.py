@@ -109,19 +109,19 @@ class HuntView(discord.ui.View):
     async def pad_left(self, interaction, button):
         pass
 
-    @discord.ui.button(emoji="⬆️", row=0)
+    @discord.ui.button(label="Up", row=0)
     async def up(self, interaction, button):
         await self.act(interaction, self.hunt.move, 0, -1)
 
-    @discord.ui.button(emoji="⬅️", row=1)
+    @discord.ui.button(label="Left", row=1)
     async def left(self, interaction, button):
         await self.act(interaction, self.hunt.move, -1, 0)
 
-    @discord.ui.button(label="Shoot", emoji="🎯", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Shoot", style=discord.ButtonStyle.danger, row=1)
     async def fire(self, interaction, button):
         await self.act(interaction, self.hunt.shoot)
 
-    @discord.ui.button(emoji="➡️", row=1)
+    @discord.ui.button(label="Right", row=1)
     async def right(self, interaction, button):
         await self.act(interaction, self.hunt.move, 1, 0)
 
@@ -129,7 +129,7 @@ class HuntView(discord.ui.View):
     async def pad_bottom(self, interaction, button):
         pass
 
-    @discord.ui.button(emoji="⬇️", row=2)
+    @discord.ui.button(label="Down", row=2)
     async def down(self, interaction, button):
         await self.act(interaction, self.hunt.move, 0, 1)
 

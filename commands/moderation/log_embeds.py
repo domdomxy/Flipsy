@@ -27,6 +27,35 @@ def labelled_fields(lines):
     return [(match[1], match[2]) for match in matches if match and match[1] != "DM"]
 
 
+TRANSCRIPT_LIMIT = 30  # deleted messages listed after a purge
+MESSAGE_PREVIEW = 300  # characters kept from each one
+PAGE_LIMIT = 4000      # an embed description holds 4096
+
+
+def transcript(messages):
+    """Embeds listing the newest deleted messages written by people, most recent first."""
+    people = sorted((m for m in messages if not m.author.bot), key=lambda m: m.id, reverse=True)
+    pages = []
+    for message in people[:TRANSCRIPT_LIMIT]:
+        parts = [message.content] if message.content else []
+        parts += [f"[file: {file.filename}]" for file in message.attachments]
+        parts += [f"[sticker: {sticker.name}]" for sticker in message.stickers]
+        text = " ".join(parts) or "[no text]"
+        if len(text) > MESSAGE_PREVIEW:
+            text = text[:MESSAGE_PREVIEW] + "…"
+        text = discord.utils.escape_markdown(text).replace("\n", " ")
+        line = f"**{discord.utils.escape_markdown(message.author.name)}:** {text}"[:PAGE_LIMIT]
+        if pages and len(pages[-1]) + len(line) + 1 <= PAGE_LIMIT:
+            pages[-1] += "\n" + line
+        else:
+            pages.append(line)
+
+    embeds = [discord.Embed(description=page, color=GREY) for page in pages]
+    if embeds:
+        embeds[0].title = f"Deleted messages ({min(len(people), TRANSCRIPT_LIMIT)} of {len(people)}, newest first)"
+    return embeds
+
+
 def build_log(kind, title, *, target=None, moderator=None, reason=None, fields=()):
     """target is a user or member (or just an object with an id); fields are (name, value)."""
     embed = discord.Embed(color=COLORS[kind], timestamp=discord.utils.utcnow())

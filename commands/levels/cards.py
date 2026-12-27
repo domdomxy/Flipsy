@@ -10,9 +10,11 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from commands.economy import pictures
 from commands.economy import ranks as econ_ranks
 from commands.economy.cosmetics import BACKGROUNDS, FRAMES
 
+from . import frames
 from .progression import calculate_level, progress_for
 
 WIDTH = 600
@@ -25,6 +27,7 @@ WELL = (25, 26, 29)  # inset behind the numbers in the rank card's side panels
 TRACK = (58, 60, 67)
 WHITE = (246, 247, 252)
 MUTED = (150, 152, 160)
+MUTED_THEMED = (212, 214, 224)  # grey labels are hard to read on a colour
 GOLD = (255, 200, 72)
 SILVER = (200, 212, 236)
 BRONZE = (230, 146, 96)
@@ -67,6 +70,10 @@ def short_number(value):
     return f"{value:,}"
 
 
+def is_themed(bg_key):
+    return bg_key in BACKGROUNDS and bg_key != "default"
+
+
 class Canvas:
     """A drawing surface that takes design-grid coordinates."""
 
@@ -86,15 +93,27 @@ class Canvas:
     def box(self, box, fill, radius=16):
         self.draw.rounded_rectangle(self._scaled(box), radius=radius * DRAW_SCALE, fill=fill)
 
-    def themed_box(self, box, radius=16, bg_key="default"):
-        if bg_key not in BACKGROUNDS or bg_key == "default":
-            self.box(box, BACKGROUND, radius)
+    def themed_box(self, box, radius=16, bg_key="default", parts=None):
+        """A panel in the member's background. parts are smaller boxes inside it that
+        share one gradient; without them the whole box is filled."""
+        parts = parts or (box,)
+        if not is_themed(bg_key):
+            for part in parts:
+                self.box(part, BACKGROUND, radius)
             return
         _, _, _, (c1, c2), pattern = BACKGROUNDS[bg_key]
         x1, y1, x2, y2 = self._scaled(box)
         w, h = x2 - x1, y2 - y1
         panel = Image.new("RGBA", (w, h))
         pdraw = ImageDraw.Draw(panel)
+        picture = None
+        if pattern == "image":
+            try:
+                with Image.open(pictures.path(bg_key)) as source:
+                    picture = ImageOps.fit(source.convert("RGBA"), (w, h), Image.Resampling.LANCZOS,
+                                           centering=(0.5, pictures.PICTURES[bg_key][1]))
+            except OSError:  # not downloaded: keep the gradient
+                pass
         for y in range(h):
             t = y / max(1, h - 1)
             r = round(c1[0] + (c2[0] - c1[0]) * t)
@@ -120,69 +139,55 @@ class Canvas:
                 pts = [(x, base_y + round(math.sin(x / (18 * DRAW_SCALE)) * 6 * DRAW_SCALE))
                        for x in range(0, w + 1, 6 * DRAW_SCALE)]
                 odraw.line(pts, fill=(255, 255, 255, 28), width=2 * DRAW_SCALE)
+        elif pattern == "noodles":
+            for row, base_y in enumerate(range(0, h + step, step * 2 // 3)):
+                pts = [(x, base_y + round(math.sin(x / (9 * DRAW_SCALE) + row * 2) * 5 * DRAW_SCALE))
+                       for x in range(0, w + 1, 2 * DRAW_SCALE)]
+                odraw.line(pts, fill=(255, 214, 110, 85), width=4 * DRAW_SCALE, joint="curve")
+        elif pattern == "naruto":
+            for row, gy in enumerate(range(step // 2, h + step, step * 2)):
+                for gx in range(step + (row % 2) * step * 3 // 2, w + step, step * 3):
+                    pts = [(gx + math.cos(t / 3) * t * 0.55 * DRAW_SCALE, gy + math.sin(t / 3) * t * 0.55 * DRAW_SCALE)
+                           for t in range(0, 34)]
+                    odraw.ellipse((gx - 22 * DRAW_SCALE, gy - 22 * DRAW_SCALE, gx + 22 * DRAW_SCALE,
+                                   gy + 22 * DRAW_SCALE), fill=(255, 246, 240, 30))
+                    odraw.line(pts, fill=(255, 110, 165, 110), width=3 * DRAW_SCALE, joint="curve")
+        elif pattern == "bowls":
+            d = DRAW_SCALE
+            for row, gy in enumerate(range(step, h + step, step * 2)):
+                for gx in range(step + (row % 2) * step * 3 // 2, w + step, step * 3):
+                    odraw.pieslice((gx - 18 * d, gy - 16 * d, gx + 18 * d, gy + 16 * d), 0, 180,
+                                   fill=(255, 255, 255, 60))
+                    odraw.line([(gx - 2 * d, gy - 3 * d), (gx + 17 * d, gy - 20 * d)], fill=(255, 196, 140, 110),
+                               width=2 * d)
+                    odraw.line([(gx + 4 * d, gy - 3 * d), (gx + 22 * d, gy - 17 * d)], fill=(255, 196, 140, 110),
+                               width=2 * d)
         elif pattern == "stars":
             for i in range(18):
                 sx = ((i * 73 + 19) % max(1, w // DRAW_SCALE)) * DRAW_SCALE
                 sy = ((i * 41 + 11) % max(1, h // DRAW_SCALE)) * DRAW_SCALE
                 sr = (2 + (i % 3)) * DRAW_SCALE
                 odraw.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(255, 255, 255, 65))
-        # Subtle dark wash so rank text stays high-contrast
-        odraw.rectangle((0, 0, w, h), fill=(18, 19, 24, 95))
+        # Subtle dark wash so rank text stays high-contrast (pictures need more)
+        if picture:
+            panel = picture
+        wash = Image.new("RGBA", (w, h), (18, 19, 24, 130 if picture else 70))
+        panel = Image.alpha_composite(panel, wash)
         panel = Image.alpha_composite(panel, overlay)
 
         mask = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius * DRAW_SCALE, fill=255)
+        for part in parts:
+            left, top, right, bottom = self._scaled(part)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                (left - x1, top - y1, right - x1 - 1, bottom - y1 - 1), radius=radius * DRAW_SCALE, fill=255)
         self.image.paste(panel, (x1, y1), mask)
 
     def frame(self, center, diameter, frame_key="none"):
-        if frame_key not in FRAMES or frame_key == "none":
+        if frame_key not in FRAMES or frame_key not in frames.DESIGNS:
             return
-        cx, cy = self._scaled(center)
-        r = round(diameter * DRAW_SCALE / 2)
-        stroke = max(2, round(diameter * 0.06)) * DRAW_SCALE
-
-        if frame_key == "gold_ring":
-            self.draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=GOLD, width=stroke)
-        elif frame_key == "neon_ring":
-            self.draw.ellipse((cx - r - stroke // 2, cy - r - stroke // 2,
-                               cx + r + stroke // 2, cy + r + stroke // 2),
-                              outline=(64, 224, 255), width=stroke)
-            self.draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 76, 196), width=max(2, stroke // 2))
-        elif frame_key == "flame":
-            self.draw.ellipse((cx - r - stroke // 2, cy - r - stroke // 2,
-                               cx + r + stroke // 2, cy + r + stroke // 2),
-                              outline=(255, 96, 36), width=stroke)
-            self.draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 196, 60), width=max(2, stroke // 2))
-        elif frame_key == "rainbow":
-            colors = ((255, 82, 82), (255, 180, 60), (80, 220, 120), (64, 200, 255), (178, 120, 255), (255, 100, 180))
-            box = (cx - r - stroke // 2, cy - r - stroke // 2, cx + r + stroke // 2, cy + r + stroke // 2)
-            step = 360 / len(colors)
-            for idx, col in enumerate(colors):
-                self.draw.arc(box, start=idx * step, end=(idx + 1) * step + 2, fill=col, width=stroke)
-        elif frame_key == "starlight":
-            self.draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(178, 142, 255), width=stroke)
-            for dx, dy in ((r * 0.78, -r * 0.78), (-r * 0.82, r * 0.72)):
-                sx, sy = cx + dx, cy + dy
-                sr = stroke * 1.4
-                self.draw.polygon([(sx, sy - sr), (sx + sr * 0.35, sy - sr * 0.35),
-                                   (sx + sr, sy), (sx + sr * 0.35, sy + sr * 0.35),
-                                   (sx, sy + sr), (sx - sr * 0.35, sy + sr * 0.35),
-                                   (sx - sr, sy), (sx - sr * 0.35, sy - sr * 0.35)], fill=WHITE)
-        elif frame_key == "crown":
-            self.draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=GOLD, width=stroke)
-            cw = round(r * 0.55)
-            ch = round(r * 0.32)
-            top_y = cy - r - stroke // 2
-            pts = [
-                (cx - cw, top_y),
-                (cx - cw, top_y - ch),
-                (cx - cw * 0.45, top_y - ch * 0.45),
-                (cx, top_y - ch * 1.15),
-                (cx + cw * 0.45, top_y - ch * 0.45),
-                (cx + cw, top_y - ch),
-                (cx + cw, top_y),
-            ]
-            self.draw.polygon(pts, fill=GOLD)
+        layer = frames.decoration(frame_key, diameter * DRAW_SCALE)
+        x, y = self._scaled(center)
+        self.image.alpha_composite(layer, (x - layer.width // 2, y - layer.height // 2))
 
     def text(self, position, value, size, fill=WHITE, bold=False, anchor="la", max_width=None):
         """Draw text, shortening it with an ellipsis if it exceeds max_width."""
@@ -248,7 +253,10 @@ def _draw_rank(name, avatar, level, current_xp, needed_xp, standings, background
     accent = tier_color(level)
     position, weekly_position, weekly_xp = standings
 
-    card.themed_box((0, 0, 418, 176), 18, background)
+    # One gradient runs across the profile panel and the two panels beside it.
+    card.themed_box((0, 0, WIDTH, 176), 18, background,
+                    parts=((0, 0, 418, 176), (426, 0, 600, 84), (426, 92, 600, 176)))
+    muted = MUTED_THEMED if is_themed(background) else MUTED
     card.avatar(avatar, name, (70, 82), 100)
     card.frame((70, 82), 100, frame)
     card.text((144, 54), name, 32, accent, True, "ls", max_width=258)
@@ -260,15 +268,14 @@ def _draw_rank(name, avatar, level, current_xp, needed_xp, standings, background
         (362, ("WEEKLY", "XP"), f"{weekly_xp:,}" if weekly_xp < 100_000 else short_number(weekly_xp), WHITE),
     )
     for center, (first, second), value, color in columns:
-        card.text((center, 78), first, 15, MUTED, anchor="mm")
-        card.text((center, 96), second, 15, MUTED, anchor="mm")
+        card.text((center, 78), first, 15, muted, anchor="mm")
+        card.text((center, 96), second, 15, muted, anchor="mm")
         card.text((center, 128), value, 27, color, anchor="mm", max_width=86)
 
     card.bar((18, 154, 400, 162), current_xp / needed_xp if needed_xp else 0, accent)
 
     for top, label in ((0, "LEVEL"), (92, "XP")):
-        card.box((426, top, 600, top + 84), BACKGROUND, 18)
-        card.text((513, top + 23), label, 16, MUTED, True, "mm")
+        card.text((513, top + 23), label, 16, muted, True, "mm")
         card.box((440, top + 40, 586, top + 72), WELL, 8)
     card.text((513, 56), level, 23, accent, True, "mm")
 
@@ -285,6 +292,7 @@ def _draw_rank(name, avatar, level, current_xp, needed_xp, standings, background
 async def create_rank_card(member, level, current_xp, needed_xp, standings, background="default", frame="none"):
     """standings is (server rank, weekly rank, weekly XP); a rank is None with no XP."""
     avatar = await _avatar_data(member)
+    await pictures.ensure(background)
     # Drawing is CPU work, so keep it off the bot's event loop.
     return await asyncio.to_thread(
         _draw_rank, member.display_name, avatar, level, current_xp, needed_xp, standings, background, frame)
@@ -296,14 +304,22 @@ HEADER = 72
 ROW = 56
 
 
-def _draw_row(card, top, place, name, avatar, xp, total_xp, frame="none"):
+def _row_panel(card, top, medal, background):
+    """The member's background behind their row; the top three also get a plain one."""
+    if is_themed(background):
+        card.themed_box((12, top + 2, 588, top + ROW - 2), 14, background)
+    elif medal:  # a raised row instead of a separate podium
+        card.box((12, top + 2, 588, top + ROW - 2), SURFACE, 14)
+
+
+def _draw_row(card, top, place, name, avatar, xp, total_xp, frame="none", background="default"):
     level = calculate_level(total_xp)
     middle = top + ROW / 2
     medal = MEDALS.get(place)
 
-    if medal:  # the top three get a raised row instead of a separate podium
-        card.box((12, top + 2, 588, top + ROW - 2), SURFACE, 14)
-    card.text((44, middle), place, 24, medal or MUTED, True, "mm", max_width=52)
+    _row_panel(card, top, medal, background)
+    muted = MUTED_THEMED if is_themed(background) else MUTED
+    card.text((44, middle), place, 24, medal or muted, True, "mm", max_width=52)
     card.avatar(avatar, name, (98, middle), 40)
     card.frame((98, middle), 40, frame)
     card.text((130, middle), name, 25, bold=True, anchor="lm", max_width=228)
@@ -332,12 +348,15 @@ def _draw_leaderboard(entries, page, page_count, first_place, period="overall"):
     return card.to_png()
 
 
-async def create_leaderboard_card(guild, rows, page, total_members, page_size=10, period="overall", frames=None):
-    frames = frames or {}
+async def create_leaderboard_card(guild, rows, page, total_members, page_size=10, period="overall", frames=None,
+                                  backgrounds=None):
+    frames, backgrounds = frames or {}, backgrounds or {}
+    await pictures.ensure(*backgrounds.values())
     members = [guild.get_member(user_id) for user_id, _, _ in rows]
     avatars = await asyncio.gather(*(_avatar_data(member) for member in members))
     entries = [
-        (member.display_name if member else "Former member", avatar, xp, total_xp, frames.get(user_id, "none"))
+        (member.display_name if member else "Former member", avatar, xp, total_xp, frames.get(user_id, "none"),
+         backgrounds.get(user_id, "default"))
         for member, avatar, (user_id, xp, total_xp) in zip(members, avatars, rows)
     ]
     page_count = max(1, -(-total_members // page_size))
@@ -360,15 +379,15 @@ def _draw_economy_leaderboard(entries, page, page_count, first_place, by="coins"
         card.text((300, HEADER + 24), "No economy data yet", 28, bold=True, anchor="mm")
         card.text((300, HEADER + 60), "Use /daily or /cook to earn your first noodles.", 22, MUTED, anchor="mm")
 
-    for index, (name, avatar, amount, econ_xp, frame_key) in enumerate(entries):
+    for index, (name, avatar, amount, econ_xp, frame_key, background) in enumerate(entries):
         top = HEADER + index * ROW
         middle = top + ROW / 2
         place = first_place + index
         medal = MEDALS.get(place)
         level = econ_ranks.level_of(econ_xp)
-        if medal:
-            card.box((12, top + 2, 588, top + ROW - 2), SURFACE, 14)
-        card.text((44, middle), place, 24, medal or MUTED, True, "mm", max_width=52)
+        _row_panel(card, top, medal, background)
+        muted = MUTED_THEMED if is_themed(background) else MUTED
+        card.text((44, middle), place, 24, medal or muted, True, "mm", max_width=52)
         card.avatar(avatar, name, (98, middle), 40)
         card.frame((98, middle), 40, frame_key)
         card.text((130, middle), name, 25, bold=True, anchor="lm", max_width=228)
@@ -377,12 +396,15 @@ def _draw_economy_leaderboard(entries, page, page_count, first_place, by="coins"
     return card.to_png()
 
 
-async def create_economy_leaderboard_card(guild, rows, page, total_members, page_size=10, by="coins", frames=None):
-    frames = frames or {}
+async def create_economy_leaderboard_card(guild, rows, page, total_members, page_size=10, by="coins", frames=None,
+                                          backgrounds=None):
+    frames, backgrounds = frames or {}, backgrounds or {}
+    await pictures.ensure(*backgrounds.values())
     members = [guild.get_member(user_id) for user_id, _, _ in rows]
     avatars = await asyncio.gather(*(_avatar_data(member) for member in members))
     entries = [
-        (member.display_name if member else f"User {user_id}", avatar, amount, econ_xp, frames.get(user_id, "none"))
+        (member.display_name if member else f"User {user_id}", avatar, amount, econ_xp, frames.get(user_id, "none"),
+         backgrounds.get(user_id, "default"))
         for member, avatar, (user_id, amount, econ_xp) in zip(members, avatars, rows)
     ]
     page_count = max(1, -(-total_members // page_size))
