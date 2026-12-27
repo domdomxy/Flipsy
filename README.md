@@ -122,7 +122,7 @@ Members must agree to the rules (**I agree** button) before using any economy co
 - `!roulette 100 red` - red, black, even, odd pay x2; a single number pays x36.
 - `!trade @member deer 500 2` - offer weapons or trophies for noodles; the buyer presses Accept.
 - After a cooldown notice, repeats of that command are ignored until the cooldown ends.
-- `!economyrules` - read the rules.
+- `!economyrules` (`!erules`) - the rules and a how-to-play guide. The guide is in `commands/economy/rules.py`.
 
 ## Command limit
 

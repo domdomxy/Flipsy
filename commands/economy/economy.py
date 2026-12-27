@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.ui import make_embed, reply
+from core.ui import COLORS, make_embed, reply
 
 from ..catalog import meta
 from . import kitchen, kitchen_art, ranks
@@ -140,6 +140,19 @@ class CoinflipView(discord.ui.View):
                 pass
 
 
+def balance_embed(member, wallet, place, prefix, now):
+    """Coins first, three facts under them; the rest belongs to the profile."""
+    embed = discord.Embed(description=f"## {coins(wallet['balance'])}", color=COLORS["brand"])
+    embed.set_author(name=f"{member.display_name}'s balance", icon_url=member.display_avatar.url)
+    ready = wallet["daily_at"] + kitchen.DAILY_WAIT
+    streak = wallet["streak"]
+    embed.add_field(name="Global rank", value=f"#{place:,}" if place else "Unranked")
+    embed.add_field(name="Daily streak", value=f"{streak} day{'' if streak == 1 else 's'}")
+    embed.add_field(name="Next daily", value="Ready now" if now >= ready else f"<t:{int(ready) + 1}:R>")
+    embed.set_footer(text=f"{prefix}profile for upgrades, recipes and more")
+    return embed
+
+
 class Economy(EconomyCog):
     @commands.hybrid_command(name="economyrules", aliases=["erules"], **meta("economyrules"))
     @commands.guild_only()
@@ -193,15 +206,9 @@ class Economy(EconomyCog):
     async def balance(self, ctx, member: discord.Member = None):
         member = member or ctx.author
         wallet = self.wallets.wallet(ctx.guild.id, member.id)
-        upgrades = ", ".join(f"{kitchen.UPGRADES[key][0]} {level}"
-                             for key, level in wallet["upgrades"].items()) or "None yet"
         place = self.wallets.place(ctx.guild.id, member.id)
-        await reply(ctx, f"{member.display_name}'s stall",
-                    f"**Balance:** {coins(wallet['balance'])}\n"
-                    f"**Global rank:** {f'#{place}' if place else 'Unranked'}\n"
-                    f"**Daily streak:** {wallet['streak']}\n"
-                    f"**Recipes:** {len(wallet['dishes'])}/{len(kitchen.DISHES)}\n"
-                    f"**Upgrades:** {upgrades}", "brand")
+        await ctx.send(embed=balance_embed(member, wallet, place, self.bot.prefixes.get(ctx.guild),
+                                           time.time()))
 
     @commands.hybrid_command(name="profile", aliases=["me"], **meta("profile"))
     @commands.guild_only()

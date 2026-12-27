@@ -3,20 +3,56 @@ import discord
 
 from core.ui import build_embed
 
+from . import games, kitchen
+
 # Raise this after changing the rules, and everyone is asked to agree again.
-RULES_VERSION = 1
+RULES_VERSION = 2
 RULES = (
     "Play with your own account only. No alts to farm or funnel coins.",
     "No scripts, macros or self-bots to run commands for you.",
     "Don't sell or trade coins for real money, Nitro or anything outside the bot.",
     "Report bugs to the staff instead of using them.",
-    "Coins have no real value. Staff can reset them if these rules are broken.",
+    "Coins have no real value.",
+    "Breaking these rules can get your coins reset, or get you or your whole server "
+    "blacklisted from the bot.",
 )
+
+
+def guide(prefix):
+    """(heading, text) pairs. Numbers come from the game settings, so they stay right."""
+    command = lambda name: f"`{prefix}{name}`"
+    weapons = ", ".join(f"{name} {uses}" for name, uses in games.DURABILITY.items())
+    return (
+        ("Start here",
+         f"{command('daily')} claims free noodles every {kitchen.DAILY_WAIT // 3600} hours. "
+         f"Keep your streak for bigger rewards.\n{command('profile')} shows your progress."),
+        ("Earn",
+         f"{command('cook')} cooks a dish every {kitchen.COOK_WAIT} seconds; "
+         f"{kitchen.GOAL_COOKS} a day earns a {kitchen.GOAL_BONUS} bonus.\n"
+         f"{command('deliver')} delivers an order.\n"
+         f"{command('hunt')}: aim with the arrows, then shoot.\n"
+         f"{command('tasks')} has daily, weekly and monthly rewards."),
+        ("Upgrade",
+         f"{command('shop')} sells weapons, kitchen tools and cosmetics.\n"
+         f"{command('arm bow')} equips a weapon. Weapons wear out after some hunts ({weapons}).\n"
+         f"{command('inventory')} and {command('recipes')} show what you have."),
+        ("Gamble",
+         f"{command('coinflip 100')}, {command('slots 100')}, {command('blackjack 100')}, "
+         f"{command('roulette 100 red')}\nBets go up to {kitchen.MAX_BET:,}. You can lose your bet."),
+        ("Share and trade",
+         f"{command('give @member 100')} sends noodles.\n"
+         f"{command('trade @member deer 500')} offers an item; the buyer presses Accept."),
+        ("Timers",
+         f"{command('cooldowns')} shows what's ready. {command('reminders')} turns reminders on or off."),
+    )
 
 
 def rules_embed(bot, guild):
     lines = "\n".join(f"**{number}.** {rule}" for number, rule in enumerate(RULES, 1))
-    return build_embed(bot, guild, "Economy rules", lines, "brand")
+    embed = build_embed(bot, guild, "Economy rules and guide", lines, "brand")
+    for heading, text in guide(bot.prefixes.get(guild)):
+        embed.add_field(name=heading, value=text, inline=False)
+    return embed
 
 
 class AgreeView(discord.ui.View):
