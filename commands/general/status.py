@@ -116,8 +116,6 @@ class StatusView(discord.ui.LayoutView):
                 text += "\n-# Only administrators can change this."
             embed = build_embed(self.bot, self.guild, f"{ON if on else OFF} {name}: {'On' if on else 'Off'}",
                                 text, "success" if on else "info")
-        pages = self.pages()
-        embed.set_footer(text=f"Page {pages.index(self.selected) + 1} of {len(pages)}")
         return embed
 
     @staticmethod
@@ -143,7 +141,7 @@ class StatusView(discord.ui.LayoutView):
         return turn
 
     def refresh(self):
-        """Lay out the current page: its text, its controls, and the page buttons under the box."""
+        """Lay out the page: the feature menu, its text, its controls, and the page buttons under the box."""
         key = self.selected
         jump = discord.ui.Select(placeholder="Jump to a feature", options=[
             discord.SelectOption(label="Overview", value="overview", default=key is None),
@@ -154,17 +152,14 @@ class StatusView(discord.ui.LayoutView):
             await self.turn_to(None if jump.values[0] == "overview" else jump.values[0])(interaction)
         jump.callback = jumped
 
-        rows = [[jump]]
-        if key is not None:
-            rows += self.controls(key)
-
         pages = self.pages()
         index = pages.index(key)
         secondary = discord.ButtonStyle.secondary
         self.clear_items()
-        self.add_item(container(self.embed(), bottom=rows))
+        self.add_item(container(self.embed(), top=[[jump]], bottom=[] if key is None else self.controls(key)))
         self.add_item(discord.ui.ActionRow(
             self.button("Previous", secondary, self.turn_to(pages[max(0, index - 1)]), index == 0),
+            discord.ui.Button(label=f"{index + 1} / {len(pages)}", style=secondary, disabled=True),
             self.button("Next", secondary, self.turn_to(pages[min(len(pages) - 1, index + 1)]),
                         index == len(pages) - 1)))
 
@@ -178,9 +173,6 @@ class StatusView(discord.ui.LayoutView):
             buttons.append(self.button("Turn on", discord.ButtonStyle.success, self.turn_on))
         if key in ("antispam", "antiraid"):
             buttons.append(self.button("Settings", discord.ButtonStyle.primary, self.open_form))
-        if buttons:
-            rows.append(buttons)
-
         text, voice = [discord.ChannelType.text], [discord.ChannelType.voice]
         if key == "voice":
             rows.append([self.menu(discord.ui.ChannelSelect(
@@ -198,6 +190,8 @@ class StatusView(discord.ui.LayoutView):
             if on:
                 rows.append([self.menu(discord.ui.ChannelSelect(
                     placeholder="Private channel for transcripts", channel_types=text), self.set_transcripts)])
+        if buttons:  # last, so switching a feature off sits apart from setting it up
+            rows.append(buttons)
         return rows
 
     # ---- Who may press
