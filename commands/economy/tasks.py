@@ -1,232 +1,123 @@
-"""Daily, weekly, and monthly economy tasks with noodle and XP rewards."""
-import datetime
-import sqlite3
-from contextlib import closing
+"""The tasks command: one box with period buttons, the picture, Claim and Reroll.
+
+Reroll opens a menu to pick which task to swap.
+"""
+import asyncio
 from typing import Literal
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.config import ECONOMY_DATABASE
-from core.ui import build_embed
-
 from ..catalog import meta
-from . import ranks
+from . import pictures, ranks, task_card
 from .base import EconomyCog
 from .kitchen import coins
-
-# period -> list of (action, label, target, coin_reward, xp_reward)
-TASK_DEFS = {
-    "daily": (
-        ("cook", "Cook 3 dishes", 3, 150, 30),
-        ("deliver", "Complete 2 deliveries", 2, 200, 35),
-        ("hunt", "Go hunting 2 times", 2, 180, 35),
-    ),
-    "weekly": (
-        ("cook", "Cook 15 dishes", 15, 900, 150),
-        ("deliver", "Complete 10 deliveries", 10, 1100, 175),
-        ("hunt", "Go hunting 10 times", 10, 1000, 175),
-        ("daily", "Claim daily bowl 4 times", 4, 800, 150),
-    ),
-    "monthly": (
-        ("cook", "Cook 50 dishes", 50, 3500, 500),
-        ("deliver", "Complete 30 deliveries", 30, 4000, 600),
-        ("hunt", "Go hunting 30 times", 30, 3800, 600),
-        ("daily", "Claim daily bowl 15 times", 15, 4500, 750),
-    ),
-}
-
-PERIOD_LABELS = {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"}
+from .task_store import PERIODS, TaskStore, resets_at
 
 
-def current_keys(now=None):
-    """Return {period: period_key} in UTC."""
-    dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc) if now else datetime.datetime.now(
-        datetime.timezone.utc
-    )
-    iso_year, iso_week, _ = dt.isocalendar()
-    return {
-        "daily": dt.strftime("%Y-%m-%d"),
-        "weekly": f"{iso_year}-W{iso_week:02d}",
-        "monthly": dt.strftime("%Y-%m"),
-    }
-
-
-class TaskStore:
-    """SQLite storage for daily, weekly, and monthly task progress."""
-
-    def __init__(self, path=ECONOMY_DATABASE):
-        self.path = path
-        with closing(sqlite3.connect(path)) as db:
-            with db:
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS task_progress "
-                    "(user_id INTEGER, period TEXT, period_key TEXT, action TEXT, "
-                    "progress INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, "
-                    "PRIMARY KEY (user_id, period, period_key, action))"
-                )
-
-    def record(self, user_id: int, action: str, amount: int = 1, now=None):
-        keys = current_keys(now)
-        with closing(sqlite3.connect(self.path)) as db:
-            with db:
-                for period, defs in TASK_DEFS.items():
-                    if any(item[0] == action for item in defs):
-                        db.execute(
-                            "INSERT INTO task_progress (user_id, period, period_key, action, progress, claimed) "
-                            "VALUES (?, ?, ?, ?, ?, 0) "
-                            "ON CONFLICT(user_id, period, period_key, action) "
-                            "DO UPDATE SET progress = progress + excluded.progress",
-                            (user_id, period, keys[period], action, amount),
-                        )
-
-    def snapshot(self, user_id: int, period: str, now=None):
-        key = current_keys(now)[period]
-        with closing(sqlite3.connect(self.path)) as db:
-            rows = db.execute(
-                "SELECT action, progress, claimed FROM task_progress "
-                "WHERE user_id = ? AND period = ? AND period_key = ?",
-                (user_id, period, key),
-            ).fetchall()
-        state = {action: (progress, bool(claimed)) for action, progress, claimed in rows}
-        items = []
-        for action, label, target, reward_coins, reward_xp in TASK_DEFS[period]:
-            progress, claimed = state.get(action, (0, False))
-            items.append({
-                "action": action,
-                "label": label,
-                "progress": min(progress, target),
-                "target": target,
-                "coins": reward_coins,
-                "xp": reward_xp,
-                "ready": progress >= target and not claimed,
-                "claimed": claimed,
-            })
-        return items
-
-    def claim_all(self, user_id: int, now=None):
-        """Claim every completed unclaimed task across daily/weekly/monthly. Returns (coins, xp, count)."""
-        keys = current_keys(now)
-        total_coins = 0
-        total_xp = 0
-        claimed_count = 0
-        with closing(sqlite3.connect(self.path)) as db:
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                for period, defs in TASK_DEFS.items():
-                    key = keys[period]
-                    rows = db.execute(
-                        "SELECT action, progress, claimed FROM task_progress "
-                        "WHERE user_id = ? AND period = ? AND period_key = ?",
-                        (user_id, period, key),
-                    ).fetchall()
-                    state = {action: (progress, bool(claimed)) for action, progress, claimed in rows}
-                    for action, _, target, reward_coins, reward_xp in defs:
-                        progress, claimed = state.get(action, (0, False))
-                        if progress >= target and not claimed:
-                            db.execute(
-                                "UPDATE task_progress SET claimed = 1 "
-                                "WHERE user_id = ? AND period = ? AND period_key = ? AND action = ?",
-                                (user_id, period, key, action),
-                            )
-                            total_coins += reward_coins
-                            total_xp += reward_xp
-                            claimed_count += 1
-        return total_coins, total_xp, claimed_count
-
-
-def _tasks_embed(bot, guild, user, store, period, notice=None):
-    items = store.snapshot(user.id, period)
-    lines = []
-    for item in items:
-        if item["claimed"]:
-            status = "Claimed"
-        elif item["ready"]:
-            status = "Ready to claim!"
-        else:
-            status = f"{item['progress']}/{item['target']}"
-        lines.append(
-            f"**{item['label']}** — `{status}`\n"
-            f"Reward: {coins(item['coins'])} + **{item['xp']} XP**"
-        )
-    body = "\n\n".join(lines)
-    if notice:
-        body = f"{notice}\n\n{body}"
-    return build_embed(
-        bot, guild,
-        f"{user.display_name}'s {PERIOD_LABELS[period]} Tasks",
-        body,
-        "brand",
-    )
-
-
-class TasksView(discord.ui.View):
-    """Switch between Daily, Weekly, and Monthly tasks and claim rewards."""
-
-    def __init__(self, cog, user, period="daily"):
+class TasksView(discord.ui.LayoutView):
+    def __init__(self, cog, guild, user, period):
         super().__init__(timeout=180)
-        self.cog = cog
-        self.user = user
-        self.period = period
-        self._sync_buttons()
+        self.cog, self.guild, self.user, self.period = cog, guild, user, period
+        self.message = None
+        self.picking = False  # whether the "which task?" menu is open
 
-    def _sync_buttons(self):
-        tabs = {
-            "daily": self.daily_btn,
-            "weekly": self.weekly_btn,
-            "monthly": self.monthly_btn,
-        }
-        for key, button in tabs.items():
-            button.style = discord.ButtonStyle.primary if key == self.period else discord.ButtonStyle.secondary
-        has_ready = any(
-            item["ready"]
-            for p in TASK_DEFS
-            for item in self.cog.tasks.snapshot(self.user.id, p)
-        )
-        self.claim_btn.disabled = not has_ready
+    async def build(self, notice=None):
+        """Lay out the box for the current period and return its picture."""
+        tasks, user_id = self.cog.tasks, self.user.id
+        items = tasks.snapshot(user_id, self.period)
+        background = self.cog.wallets.wallet(self.guild.id, user_id).get("background", "default")
+        await pictures.ensure(background)
+        image = await asyncio.to_thread(
+            task_card.render, self.user.display_name, f"{self.period.title()} tasks", items, background)
 
-    async def interaction_check(self, interaction: discord.Interaction):
+        periods = []
+        for period in PERIODS:
+            style = discord.ButtonStyle.primary if period == self.period else discord.ButtonStyle.secondary
+            button = discord.ui.Button(label=period.title(), style=style)
+            button.callback = self.chooser(period)
+            periods.append(button)
+        claim = discord.ui.Button(label="Claim rewards", style=discord.ButtonStyle.success,
+                                  disabled=not tasks.has_ready(user_id))
+        claim.callback = self.claim
+        swappable = [item for item in items if item["can_reroll"]]
+        reroll = discord.ui.Button(
+            label="Cancel reroll" if self.picking else "Reroll",
+            style=discord.ButtonStyle.secondary, disabled=not swappable)
+        reroll.callback = self.toggle_reroll
+
+        rows = [discord.ui.ActionRow(claim, reroll)]
+        if self.picking and swappable:
+            menu = discord.ui.Select(placeholder="Which task do you want to reroll?", options=[
+                discord.SelectOption(label=item["label"], value=str(item["position"]),
+                                     description=f"{item['progress']}/{item['target']} done, progress is dropped")
+                for item in swappable])
+            menu.callback = self.reroll
+            rows.append(discord.ui.ActionRow(menu))
+
+        footer = f"-# Resets <t:{resets_at(self.period)}:R>. Each task can be rerolled once."
+        self.clear_items()
+        self.add_item(discord.ui.Container(
+            discord.ui.ActionRow(*periods),
+            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://tasks.png")),
+            discord.ui.TextDisplay(f"{notice}\n{footer}" if notice else footer),
+            *rows,
+            accent_colour=discord.Colour.blurple(),
+        ))
+        return discord.File(image, filename="tasks.png")
+
+    async def interaction_check(self, interaction):
         if interaction.user.id == self.user.id:
             return True
-        await interaction.response.send_message("Run `/tasks` to view your own tasks.", ephemeral=True)
+        await interaction.response.send_message("Run `/tasks` to see your own.", ephemeral=True)
         return False
 
-    async def _switch(self, interaction: discord.Interaction, period: str):
-        self.period = period
-        self._sync_buttons()
-        embed = _tasks_embed(interaction.client, interaction.guild, self.user, self.cog.tasks, period)
-        await interaction.response.edit_message(embed=embed, view=self)
+    async def update(self, interaction, notice=None):
+        await interaction.response.defer()  # drawing can outlast Discord's 3 seconds
+        file = await self.build(notice)
+        await interaction.edit_original_response(view=self, attachments=[file])
 
-    @discord.ui.button(label="Daily", row=0)
-    async def daily_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._switch(interaction, "daily")
+    def chooser(self, period):
+        async def choose(interaction):
+            self.period, self.picking = period, False
+            await self.update(interaction)
+        return choose
 
-    @discord.ui.button(label="Weekly", row=0)
-    async def weekly_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._switch(interaction, "weekly")
-
-    @discord.ui.button(label="Monthly", row=0)
-    async def monthly_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._switch(interaction, "monthly")
-
-    @discord.ui.button(label="Claim Rewards", row=1, style=discord.ButtonStyle.success)
-    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        reward_coins, reward_xp, count = self.cog.tasks.claim_all(self.user.id)
-        if count == 0:
-            await interaction.response.send_message("No completed tasks to claim yet.", ephemeral=True)
+    async def claim(self, interaction):
+        # No await between claiming and paying, so nothing can slip in between.
+        reward, xp, count = self.cog.tasks.claim_all(self.user.id)
+        if not count:
+            await self.update(interaction, "Nothing to claim yet.")
             return
-        before_level = ranks.level_of(self.cog.wallets.wallet(interaction.guild.id, self.user.id)["xp"])
-        self.cog.wallets.grant_task_reward(interaction.guild.id, self.user.id, reward_coins, reward_xp)
-        after_level = ranks.level_of(self.cog.wallets.wallet(interaction.guild.id, self.user.id)["xp"])
-        notice = f"Claimed **{count}** task(s): {coins(reward_coins)} and **{reward_xp} XP**!"
-        if after_level > before_level:
-            notice += f" You reached **economy level {after_level}**!"
-        self._sync_buttons()
-        embed = _tasks_embed(
-            interaction.client, interaction.guild, self.user, self.cog.tasks, self.period, notice=notice
-        )
-        await interaction.response.edit_message(embed=embed, view=self)
+        wallets = self.cog.wallets
+        before = ranks.level_of(wallets.wallet(self.guild.id, self.user.id)["xp"])
+        wallets.grant_task_reward(self.guild.id, self.user.id, reward, xp)
+        after = ranks.level_of(wallets.wallet(self.guild.id, self.user.id)["xp"])
+        notice = f"Claimed **{count}** task(s): {coins(reward)} and **{xp} XP**."
+        if after > before:
+            notice += f" You reached **economy level {after}**."
+        await self.update(interaction, notice)
+
+    async def toggle_reroll(self, interaction):
+        self.picking = not self.picking
+        await self.update(interaction)
+
+    async def reroll(self, interaction):
+        position = int(interaction.data["values"][0])
+        label = self.cog.tasks.reroll(self.user.id, self.period, position)
+        self.picking = False
+        await self.update(interaction, f"New task: **{label}**." if label else "That task can't be rerolled.")
+
+    async def on_timeout(self):
+        for item in self.walk_children():
+            if isinstance(item, (discord.ui.Button, discord.ui.Select)):
+                item.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
 
 
 class Tasks(EconomyCog):
@@ -241,9 +132,10 @@ class Tasks(EconomyCog):
     @commands.guild_only()
     @app_commands.describe(period="Which task list to open")
     async def tasks_command(self, ctx, period: Literal["daily", "weekly", "monthly"] = "daily"):
-        view = TasksView(self, ctx.author, period)
-        embed = _tasks_embed(ctx.bot, ctx.guild, ctx.author, self.tasks, period)
-        await ctx.send(embed=embed, view=view)
+        await ctx.defer()
+        view = TasksView(self, ctx.guild, ctx.author, period)
+        file = await view.build()
+        view.message = await ctx.send(view=view, file=file)
 
 
 async def setup(bot):

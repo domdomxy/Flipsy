@@ -268,3 +268,7 @@ Managing it needs **Manage Server**. The bot needs **Manage Messages** and **Tim
 - `!lockdown [reason]` stops members from sending messages, reacting, creating threads and joining voice in public channels. `!lockdown end` restores the previous permissions.
 
 Lockdown needs Administrator to use, and the bot needs Manage Roles plus the permissions it is blocking. Staff (Manage Messages or Timeout Members) can still talk. Channels created during a lockdown and per-member allows are not locked.
+
+## Tasks
+
+`!tasks` shows daily, weekly and monthly lists on your shop background, mixing work (cook, deliver, hunt, daily bowl) with fun (social commands, rock paper scissors, duels, ship and vibecheck). Reroll lets you pick one unfinished task to swap; each task slot can be rerolled once per period. Targets and rewards are in `commands/economy/task_store.py`.
