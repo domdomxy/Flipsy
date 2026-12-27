@@ -6,11 +6,12 @@ from discord.ext import commands
 from core.ui import reply
 
 from ..catalog import meta
-from .editor import PanelEditor
+from .editor import MessageEditor, PanelEditor
 from .panel import button_label, panel_embed
 from .service import TicketError, TicketService
 from .store import TicketStore
-from .views import ClosedControls, PanelView, TicketControls
+from .topics import TopicPicker
+from .views import ClosedControls, PanelView, SubjectForm, TicketControls
 
 admin = commands.has_guild_permissions(administrator=True)
 
@@ -22,8 +23,9 @@ class Tickets(commands.Cog):
         self.service = TicketService(bot, self.store)
 
     async def cog_load(self):
-        self.panel = PanelView(self.service)
-        self.service.make_panel = lambda guild_id: PanelView(self.service, button_label(self.service.store, guild_id))
+        self.panel = PanelView(self.service, persistent=True)
+        self.service.make_panel = lambda guild_id: PanelView(
+            self.service, button_label(self.store, guild_id), self.store.topics(guild_id))
         self.service.controls = TicketControls(self.service)
         self.service.closed_controls = ClosedControls(self.service)
         for view in (self.panel, self.service.controls, self.service.closed_controls):
@@ -82,12 +84,12 @@ class Tickets(commands.Cog):
     @commands.guild_only()
     async def ticket(self, ctx):
         prefix = self.bot.prefixes.get(ctx.guild)
-        lines = [f"Open one with `{prefix}ticket open <subject>`."]
+        lines = [f"Need help? Use `{prefix}ticket open` or the ticket panel."]
         if self.service.is_staff(ctx.author):
-            waiting = [f"<#{row['channel_id']}> {'claimed by <@%d>' % row['claimer_id'] if row['claimer_id'] else 'unclaimed'}"
+            waiting = [f"<#{row['channel_id']}>: " + (f"<@{row['claimer_id']}>" if row["claimer_id"] else "unassigned")
                        for row in self.store.open_tickets_of(ctx.guild.id)]
-            lines += ["", f"**Open tickets ({len(waiting)})**", *waiting[:20]]
-        await reply(ctx, "Tickets", "\n".join(lines))
+            lines += ["", f"**Open tickets: {len(waiting)}**", *(waiting[:20] or ["Nothing is waiting."])]
+        await reply(ctx, "Support tickets", "\n".join(lines))
 
     async def open_desk(self, guild, staff, channel):
         """Turn tickets on: make the category if needed and post the button."""
@@ -109,24 +111,25 @@ class Tickets(commands.Cog):
     async def setup_panel(self, ctx, staff: discord.Role, channel: discord.TextChannel = None):
         channel = channel or ctx.channel
         if staff.is_default() or staff.managed:
-            await reply(ctx, "Tickets", "Pick a normal role for the ticket staff.", "warning")
+            await reply(ctx, "Tickets", "Choose a regular role for your ticket staff, not @everyone or a bot role.", "warning")
             return
         allowed = channel.permissions_for(ctx.guild.me)
         if not (allowed.view_channel and allowed.send_messages and allowed.embed_links):
-            await reply(ctx, "Tickets", f"I can't post embeds in {channel.mention}.", "warning")
+            await reply(ctx, "Tickets", f"I need permission to view, send messages and embed links in {channel.mention}.", "warning")
             return
         await ctx.defer(ephemeral=True)
         await self.open_desk(ctx.guild, staff, channel)
-        await reply(ctx, "Tickets", f"Ticket button posted in {channel.mention}.", "success")
+        await reply(ctx, "Tickets", f"Tickets are on, and the panel is posted in {channel.mention}.", "success")
 
     @ticket.command(name="panel", **meta("ticket panel"))
     @commands.guild_only()
     async def edit_panel(self, ctx):
         if not self.service.is_staff(ctx.author):
-            await reply(ctx, "Tickets", "Only the ticket staff can do that.", "warning")
+            await reply(ctx, "Tickets", "Only ticket staff can do that.", "warning")
             return
         # Forms only open from a button or slash command, so prefix users get the same buttons.
-        await ctx.send("Change the ticket panel or the message inside new tickets:", view=PanelEditor(self.service))
+        await PanelEditor(self.service, ctx.guild).send(ctx)
+        await MessageEditor(self.service, ctx.guild, ctx.author).send(ctx)
 
     @ticket.command(name="transcripts", **meta("ticket transcripts"))
     @commands.guild_only()
@@ -134,13 +137,13 @@ class Tickets(commands.Cog):
     @app_commands.describe(channel="Private channel for transcripts (leave empty to turn off)")
     async def transcripts(self, ctx, channel: discord.TextChannel = None):
         if self.store.settings(ctx.guild.id) is None:
-            await reply(ctx, "Tickets", "Run `ticket setup` first.", "warning")
+            await reply(ctx, "Tickets", "Tickets aren't set up yet. Run `ticket setup` first.", "warning")
             return
         if channel and channel.permissions_for(ctx.guild.default_role).view_channel:
-            await reply(ctx, "Tickets", "Everyone can see that channel. Pick a private one.", "warning")
+            await reply(ctx, "Tickets", "Transcripts are private, so choose a channel that not everyone can see.", "warning")
             return
         self.store.set_transcripts(ctx.guild.id, channel and channel.id)
-        answer = f"Transcripts will go to {channel.mention}." if channel else "Transcripts are off."
+        answer = f"Transcripts of deleted tickets will be saved in {channel.mention}." if channel else "Transcripts are now off."
         await reply(ctx, "Tickets", answer, "success")
 
     @ticket.command(name="disable", **meta("ticket disable"))
@@ -148,13 +151,26 @@ class Tickets(commands.Cog):
     @admin
     async def disable(self, ctx):
         self.store.disable(ctx.guild.id)
-        await reply(ctx, "Tickets", "New tickets are off. Run `ticket setup` to turn them on.", "success")
+        await reply(ctx, "Tickets", "New tickets are now off. Existing tickets are kept. Run `ticket setup` to turn them back on.", "success")
 
     @ticket.command(name="open", **meta("ticket open"))
     @commands.guild_only()
     @commands.cooldown(1, 30, commands.BucketType.member)
     async def open_ticket(self, ctx, *, subject: str = ""):
+        # A typed subject is a clear request; otherwise show the categories first.
+        if not subject and self.store.topics(ctx.guild.id):
+            await ctx.send("What can we help you with?", view=TopicPicker(self.service, ctx.guild.id, SubjectForm),
+                           ephemeral=True)
+            return
         await self.perform(ctx, self.service.open(ctx.author, subject))
+
+    @ticket.command(name="categories", **meta("ticket categories"))
+    @commands.guild_only()
+    async def categories(self, ctx):
+        if not self.service.is_staff(ctx.author):
+            await reply(ctx, "Tickets", "Only ticket staff can do that.", "warning")
+            return
+        await PanelEditor(self.service, ctx.guild).send(ctx)
 
     @ticket.command(name="claim", **meta("ticket claim"))
     @commands.guild_only()

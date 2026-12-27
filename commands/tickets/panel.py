@@ -6,8 +6,9 @@ from core.ui import build_embed
 from .footer import FOOTER_HINT_LIMIT, apply_footer, footer_default, read_footer
 
 DEFAULTS = {
-    "title": "Support tickets",
-    "description": "Press the button to open a private channel with the staff.",
+    "title": "Need help?",
+    "description": ("Open a private ticket to talk with our staff. Only you and the team can see it.\n\n"
+                    "Tell us what happened so we can help you faster."),
     "button": "Open a ticket",
     "color": "",
     "image": "",
@@ -35,8 +36,17 @@ def read_look(typed):
     return check_look("".join(colors), "".join(links))
 
 
+# Used instead of the default text while the panel shows a category menu.
+MENU_DESCRIPTION = ("Choose a category from the menu below.\n\n"
+                    "You'll either get the answer right away or be able to open a private ticket with our staff.")
+
+
 def panel_embed(bot, guild, store):
-    values = {**DEFAULTS, **store.panel_values(guild.id)}
+    saved = store.panel_values(guild.id)
+    values = {**DEFAULTS, **saved}
+    # The edit form saves the default text unchanged, so that counts as not customised.
+    if store.topics(guild.id) and values["description"] == DEFAULTS["description"]:
+        values["description"] = MENU_DESCRIPTION
     embed = build_embed(bot, guild, values["title"], values["description"], "brand")
     if values["color"]:
         embed.color = discord.Color(int(values["color"], 16))
@@ -69,18 +79,10 @@ async def refresh_panel(service, guild):
     return True
 
 
-async def saved_message(service, interaction):
-    updated = await refresh_panel(service, interaction.guild)
-    note = ("The panel is updated." if updated
-            else "Saved. Run `ticket setup` once to post the panel with these settings.")
-    preview = panel_embed(service.bot, interaction.guild, service.store)
-    await interaction.followup.send(note, embed=preview, ephemeral=True)
-
-
 class PanelForm(discord.ui.Modal, title="Edit the ticket panel"):
-    def __init__(self, service, guild_id):
+    def __init__(self, service, guild_id, done):
         super().__init__()
-        self.service = service
+        self.service, self.done = service, done
         values = {**DEFAULTS, **service.store.panel_values(guild_id)}
         self.heading = discord.ui.TextInput(label="Title", default=values["title"], max_length=256)
         self.body = discord.ui.TextInput(label="Message", default=values["description"],
@@ -102,8 +104,7 @@ class PanelForm(discord.ui.Modal, title="Edit the ticket panel"):
         if problem:
             await interaction.response.send_message(f"{problem} Nothing was saved.", ephemeral=True)
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         self.service.store.save_panel_values(interaction.guild.id, {
             "title": self.heading.value, "description": self.body.value,
             "button": self.button.value, "color": color, "image": image, **footer})
-        await saved_message(self.service, interaction)
+        await self.done(interaction)

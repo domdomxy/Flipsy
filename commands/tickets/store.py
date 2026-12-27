@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS tickets (channel_id INTEGER PRIMARY KEY, guild_id INT
 CREATE TABLE IF NOT EXISTS messages (guild_id INTEGER PRIMARY KEY, look TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panels (guild_id INTEGER PRIMARY KEY, channel_id INTEGER, message_id INTEGER,
     look TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS topics (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
+    name TEXT NOT NULL, summary TEXT NOT NULL, answer TEXT NOT NULL, tickets INTEGER NOT NULL);
 """
 
 
@@ -21,12 +23,40 @@ class TicketStore:
         self.path = path
         with closing(sqlite3.connect(path)) as db:
             db.executescript(SCHEMA)
+            if "look" not in [column[1] for column in db.execute("PRAGMA table_info(topics)")]:
+                db.execute("ALTER TABLE topics ADD COLUMN look TEXT NOT NULL DEFAULT '{}'")
 
     def _run(self, query, *parameters):
         with closing(sqlite3.connect(self.path)) as db:
             db.row_factory = sqlite3.Row
             with db:
                 return db.execute(query, parameters).fetchall()
+
+    # ---- Categories members pick from before opening a ticket
+
+    def topics(self, guild_id):
+        return self._run("SELECT * FROM topics WHERE guild_id = ? ORDER BY id", guild_id)
+
+    def topic(self, guild_id, topic_id):
+        rows = self._run("SELECT * FROM topics WHERE guild_id = ? AND id = ?", guild_id, topic_id)
+        return rows[0] if rows else None
+
+    def save_topic(self, guild_id, name, summary, answer, tickets, topic_id=None):
+        values = (name, summary, answer, int(tickets))
+        if topic_id is None:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                return db.execute("INSERT INTO topics (name, summary, answer, tickets, guild_id) "
+                                  "VALUES (?, ?, ?, ?, ?)", (*values, guild_id)).lastrowid
+        self._run("UPDATE topics SET name = ?, summary = ?, answer = ?, tickets = ? "
+                  "WHERE id = ? AND guild_id = ?", *values, topic_id, guild_id)
+        return topic_id
+
+    def save_topic_look(self, guild_id, topic_id, look):
+        self._run("UPDATE topics SET look = ? WHERE id = ? AND guild_id = ?",
+                  json.dumps(look), topic_id, guild_id)
+
+    def remove_topic(self, guild_id, topic_id):
+        self._run("DELETE FROM topics WHERE id = ? AND guild_id = ?", topic_id, guild_id)
 
     def settings(self, guild_id):
         rows = self._run("SELECT * FROM settings WHERE guild_id = ?", guild_id)

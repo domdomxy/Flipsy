@@ -10,8 +10,9 @@ from .panel import check_look
 
 DEFAULTS = {
     "title": "Ticket #{number}",
-    "description": ("**Opened by:** {user}\n**Subject:** {subject}\n\n{details}\n\n"
-                    "Describe the problem here and the staff will answer."),
+    "description": ("Hi {user}, thanks for reaching out.\n\n**Subject:** {subject}\n\n{details}\n\n"
+                    "Add anything that helps, such as screenshots or what you've already tried. "
+                    "A staff member will reply here."),
     "color": "",
     "image": "",
 }
@@ -45,9 +46,9 @@ def preview_embed(bot, guild, store, member):
 
 
 class TicketMessageForm(discord.ui.Modal, title="Edit the ticket message"):
-    def __init__(self, service, guild_id):
+    def __init__(self, service, guild_id, done):
         super().__init__()
-        self.service = service
+        self.service, self.done = service, done
         values = {**DEFAULTS, **service.store.message_values(guild_id)}
         self.heading = discord.ui.TextInput(label="Title", default=values["title"], max_length=200)
         self.body = discord.ui.TextInput(label="Text: {user} {subject} {details} {number}",
@@ -71,6 +72,4 @@ class TicketMessageForm(discord.ui.Modal, title="Edit the ticket message"):
             return
         self.service.store.save_message_values(interaction.guild.id, {
             "title": self.heading.value, "description": self.body.value, "color": color, "image": image, **footer})
-        await interaction.response.send_message(
-            "Saved. New tickets will look like this.", ephemeral=True,
-            embed=preview_embed(self.service.bot, interaction.guild, self.service.store, interaction.user))
+        await self.done(interaction)

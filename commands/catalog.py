@@ -350,6 +350,8 @@ COMMANDS = {
         usage="<@role> [#channel]", permissions="Administrator", examples=["{prefix}ticket setup @Staff #support"]),
     "ticket panel": _entry("tickets", "Edit the ticket panel and the message inside new tickets.",
         usage="", permissions="Ticket staff", examples=["{prefix}ticket panel"]),
+    "ticket categories": _entry("tickets", "Set up categories and FAQ answers shown before a ticket.",
+        usage="", permissions="Ticket staff", examples=["{prefix}ticket categories"]),
     "ticket transcripts": _entry("tickets", "Choose a private channel for transcripts of deleted tickets.",
         usage="[#channel]", permissions="Administrator", examples=["{prefix}ticket transcripts #transcripts"]),
     "ticket disable": _entry("tickets", "Stop members from opening new tickets.",
