@@ -120,7 +120,8 @@ class Levels(commands.Cog):
     ):
         await ctx.defer(ephemeral=True)
         view = LeaderboardView(self.store, self.wallets, ctx.guild, ctx.author.id, period, mode)
-        view.message = await ctx.send(file=await view.make_page_file(), view=view)
+        file = await view.build()
+        view.message = await ctx.send(view=view, file=file)
 
     # ---- XP system settings
 

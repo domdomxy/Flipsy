@@ -1,4 +1,4 @@
-"""The leaderboard with Rank / Economy mode menu, period menu and Previous / Next buttons."""
+"""The leaderboard: one box with the ranking buttons, the picture and the page buttons."""
 import math
 
 import discord
@@ -6,22 +6,12 @@ import discord
 from .cards import create_economy_leaderboard_card, create_leaderboard_card
 
 PAGE_SIZE = 10
-MODES = (
-    ("rank", "Rank Leaderboard"),
-    ("economy", "Economy Leaderboard"),
-)
-RANK_CHOICES = (
-    ("overall", "Overall Ranking"),
-    ("monthly", "Monthly Ranking"),
-    ("weekly", "Weekly Ranking"),
-)
-ECON_CHOICES = (
-    ("coins", "Richest (Noodle Coins)"),
-    ("econ_level", "Economy Level (XP)"),
-)
+MODES = (("rank", "Rank"), ("economy", "Economy"))
+RANK_CHOICES = (("weekly", "Weekly"), ("monthly", "Monthly"), ("overall", "Overall"))
+ECON_CHOICES = (("coins", "Richest"), ("econ_level", "Economy level"))
 
 
-class LeaderboardView(discord.ui.View):
+class LeaderboardView(discord.ui.LayoutView):
     def __init__(self, store, wallets, guild, owner_id, period="overall", mode="rank"):
         super().__init__(timeout=120)
         self.store = store
@@ -32,26 +22,12 @@ class LeaderboardView(discord.ui.View):
         self.period = period if mode == "rank" else "coins"
         self.page = 0
         self.message = None
-        self.update_buttons()
 
     def _total_count(self):
         if self.mode == "rank":
             return self.store.ranked_count(self.guild.id, self.period)
         by = "coins" if self.period == "coins" else "xp"
         return self.wallets.economy_count(by)
-
-    def update_buttons(self):
-        count = self._total_count()
-        last_page = max(0, math.ceil(count / PAGE_SIZE) - 1)
-        for option in self.mode_menu.options:
-            option.default = option.value == self.mode
-        choices = RANK_CHOICES if self.mode == "rank" else ECON_CHOICES
-        self.period_menu.options = [
-            discord.SelectOption(label=label, value=value, default=(value == self.period))
-            for value, label in choices
-        ]
-        self.previous_button.disabled = self.page <= 0
-        self.next_button.disabled = self.page >= last_page
 
     def _styles_for(self, user_ids):
         """Each member's equipped frame and background, as the card functions take them."""
@@ -84,13 +60,48 @@ class LeaderboardView(discord.ui.View):
                 self.guild, rows, self.page, total, PAGE_SIZE, by=by, **styles)
         return discord.File(image, filename="leaderboard.png")
 
-    async def show_page(self, interaction, page):
-        self.page = max(0, page)
-        self.update_buttons()
-        # Drawing can take longer than Discord's 3 seconds, so acknowledge first.
-        await interaction.response.defer()
-        await interaction.edit_original_response(
-            attachments=[await self.make_page_file()], view=self)
+    def _button(self, label, callback, active=False, disabled=False):
+        style = discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary
+        button = discord.ui.Button(label=label, style=style, disabled=disabled)
+        button.callback = callback
+        return button
+
+    def _chooser(self, mode, period, page=0):
+        async def choose(interaction):
+            self.mode, self.period, self.page = mode, period, page
+            # Drawing can take longer than Discord's 3 seconds, so acknowledge first.
+            await interaction.response.defer()
+            file = await self.build()
+            await interaction.edit_original_response(view=self, attachments=[file])
+        return choose
+
+    async def build(self):
+        """Lay out the box for the current page and return its picture."""
+        last_page = max(0, math.ceil(self._total_count() / PAGE_SIZE) - 1)
+        self.page = max(0, min(self.page, last_page))
+        file = await self.make_page_file()
+
+        modes = [self._button(label, self._chooser(mode, "overall" if mode == "rank" else "coins"),
+                              active=mode == self.mode)
+                 for mode, label in MODES]
+        choices = RANK_CHOICES if self.mode == "rank" else ECON_CHOICES
+        periods = [self._button(label, self._chooser(self.mode, period), active=period == self.period)
+                   for period, label in choices]
+        pages = [
+            self._button("Previous", self._chooser(self.mode, self.period, self.page - 1),
+                         disabled=self.page <= 0),
+            self._button("Next", self._chooser(self.mode, self.period, self.page + 1),
+                         disabled=self.page >= last_page),
+        ]
+        self.clear_items()
+        self.add_item(discord.ui.Container(
+            discord.ui.ActionRow(*modes),
+            discord.ui.ActionRow(*periods),
+            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://leaderboard.png")),
+            discord.ui.ActionRow(*pages),
+            accent_colour=discord.Colour.blurple(),
+        ))
+        return file
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
@@ -99,30 +110,10 @@ class LeaderboardView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.select(
-        row=0, options=[discord.SelectOption(label=label, value=value) for value, label in MODES])
-    async def mode_menu(self, interaction, menu):
-        self.mode = menu.values[0]
-        self.period = "overall" if self.mode == "rank" else "coins"
-        await self.show_page(interaction, 0)
-
-    @discord.ui.select(
-        row=1, options=[discord.SelectOption(label=label, value=period) for period, label in RANK_CHOICES])
-    async def period_menu(self, interaction, menu):
-        self.period = menu.values[0]
-        await self.show_page(interaction, 0)
-
-    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary, row=2)
-    async def previous_button(self, interaction, button):
-        await self.show_page(interaction, self.page - 1)
-
-    @discord.ui.button(label="Next", style=discord.ButtonStyle.primary, row=2)
-    async def next_button(self, interaction, button):
-        await self.show_page(interaction, self.page + 1)
-
     async def on_timeout(self):
-        for button in self.children:
-            button.disabled = True
+        for item in self.walk_children():
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         if self.message:
             try:
                 await self.message.edit(view=self)

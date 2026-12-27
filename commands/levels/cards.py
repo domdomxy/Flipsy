@@ -8,14 +8,14 @@ import asyncio
 import math
 from io import BytesIO
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from commands.economy import pictures
 from commands.economy import ranks as econ_ranks
 from commands.economy.cosmetics import BACKGROUNDS, FRAMES
 
 from . import frames
-from .progression import calculate_level
+from .progression import calculate_level, progress_for
 
 WIDTH = 600
 DRAW_SCALE = 3
@@ -23,7 +23,7 @@ OUTPUT_SCALE = 2
 
 BACKGROUND = (34, 35, 39)
 SURFACE = (45, 47, 53)
-WELL = (25, 26, 29)  # inset behind the numbers in the rank card's side panels
+WELL = (25, 26, 29)  # inset behind the numbers in other cards' side panels
 TRACK = (58, 60, 67)
 WHITE = (246, 247, 252)
 MUTED = (150, 152, 160)
@@ -182,6 +182,21 @@ class Canvas:
                 (left - x1, top - y1, right - x1 - 1, bottom - y1 - 1), radius=radius * DRAW_SCALE, fill=255)
         self.image.paste(panel, (x1, y1), mask)
 
+    def glass(self, box, radius=16, edge=(255, 255, 255, 64), shade=96):
+        """Frosted glass: blur what's behind the box, tint it and give it a thin light edge."""
+        left, top, right, bottom = self._scaled(box)
+        size, radius = (right - left, bottom - top), radius * DRAW_SCALE
+        shape = (0, 0, size[0] - 1, size[1] - 1)
+        pane = self.image.crop((left, top, right, bottom)).filter(ImageFilter.GaussianBlur(7 * DRAW_SCALE))
+        for tint in ((255, 255, 255, 22), (10, 12, 20, shade)):
+            pane = Image.alpha_composite(pane, Image.new("RGBA", size, tint))
+        line = Image.new("RGBA", size)
+        ImageDraw.Draw(line).rounded_rectangle(shape, radius=radius, outline=edge, width=DRAW_SCALE)
+        pane = Image.alpha_composite(pane, line)
+        mask = Image.new("L", size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle(shape, radius=radius, fill=255)
+        self.image.paste(pane, (left, top), mask)
+
     def frame(self, center, diameter, frame_key="none"):
         if frame_key not in FRAMES or frame_key not in frames.DESIGNS:
             return
@@ -276,7 +291,7 @@ def _draw_rank(name, avatar, level, current_xp, needed_xp, standings, background
 
     for top, label in ((0, "LEVEL"), (92, "XP")):
         card.text((513, top + 23), label, 16, muted, True, "mm")
-        card.box((440, top + 40, 586, top + 72), WELL, 8)
+        card.glass((440, top + 40, 586, top + 72), 8)  # only the box behind the number
     card.text((513, 56), level, 23, accent, True, "mm")
 
     # Current XP stands out; the amount needed follows it, and both stay centred.
@@ -285,7 +300,7 @@ def _draw_rank(name, avatar, level, current_xp, needed_xp, standings, background
     needed_width = _font(16 * DRAW_SCALE, True).getlength(needed) / DRAW_SCALE
     left = 513 - (current_width + needed_width) / 2
     card.text((left, 155), current, 21, bold=True, anchor="ls")
-    card.text((left + current_width, 155), needed, 16, MUTED, True, "ls")
+    card.text((left + current_width, 155), needed, 16, muted, True, "ls")
     return card.to_png()
 
 
@@ -300,52 +315,84 @@ async def create_rank_card(member, level, current_xp, needed_xp, standings, back
 
 # ---- Leaderboard card
 
-HEADER = 72
-ROW = 56
+HEADER = 96
+ROW = 72
 
 
-def _row_panel(card, top, medal, background):
-    """The member's background behind their row; the top three also get a plain one."""
-    if is_themed(background):
-        card.themed_box((12, top + 2, 588, top + ROW - 2), 14, background)
-    elif medal:  # a raised row instead of a separate podium
-        card.box((12, top + 2, 588, top + ROW - 2), SURFACE, 14)
+def _backdrop(card):
+    """The leaderboard's own background: a night gradient with soft pools of colour."""
+    width, height = card.image.size
+    ramp = Image.new("RGBA", (1, height))
+    top, bottom = (34, 32, 66), (16, 20, 34)
+    for y in range(height):
+        t = y / max(1, height - 1)
+        ramp.putpixel((0, y), (*(round(a + (b - a) * t) for a, b in zip(top, bottom)), 255))
+    panel = ramp.resize((width, height))
+    glows = Image.new("RGBA", (width, height))
+    draw = ImageDraw.Draw(glows)
+    for x, y, radius, color in ((0.08, 0.04, 190, (76, 222, 172, 120)), (0.98, 0.30, 230, (178, 142, 255, 130)),
+                                (0.10, 0.72, 220, (255, 118, 184, 90)), (0.85, 0.98, 200, (86, 188, 255, 100))):
+        cx, cy, reach = x * width, y * height, radius * DRAW_SCALE
+        draw.ellipse((cx - reach, cy - reach, cx + reach, cy + reach), fill=color)
+    panel = Image.alpha_composite(panel, glows.filter(ImageFilter.GaussianBlur(70 * DRAW_SCALE)))
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=22 * DRAW_SCALE, fill=255)
+    card.image.paste(panel, (0, 0), mask)
 
 
-def _draw_row(card, top, place, name, avatar, xp, total_xp, frame="none", background="default"):
-    level = calculate_level(total_xp)
-    middle = top + ROW / 2
-    medal = MEDALS.get(place)
+def _draw_board(title, unit, rows, page, page_count, first_place, empty):
+    """rows: (name, avatar, amount, level label, level, progress, frame, background)."""
+    height = HEADER + (len(rows) * ROW + 8 if rows else 112)
+    card = Canvas(WIDTH, height, background=False)
+    _backdrop(card)
+    card.glass((12, 12, 588, HEADER - 10), 18, shade=70)
+    card.text((32, 49), title, 32, bold=True, anchor="lm")
+    note = f"{unit} · page {page + 1} of {page_count}" if page_count > 1 else unit
+    card.text((568, 49), note, 20, MUTED_THEMED, True, "rm")
 
-    _row_panel(card, top, medal, background)
-    muted = MUTED_THEMED if is_themed(background) else MUTED
-    card.text((44, middle), place, 24, medal or muted, True, "mm", max_width=52)
-    card.avatar(avatar, name, (98, middle), 40)
-    card.frame((98, middle), 40, frame)
-    card.text((130, middle), name, 25, bold=True, anchor="lm", max_width=228)
-    card.text((442, middle), f"Level {level}", 20, tier_color(level), anchor="rm")
-    card.text((570, middle), short_number(xp), 26, medal or WHITE, True, "rm")
+    if not rows:
+        card.glass((12, HEADER, 588, HEADER + 100), 18)
+        card.text((300, HEADER + 32), empty[0], 28, bold=True, anchor="mm")
+        card.text((300, HEADER + 70), empty[1], 20, MUTED_THEMED, anchor="mm")
+
+    for index, (name, avatar, amount, label, level, progress, frame, background) in enumerate(rows):
+        top = HEADER + index * ROW
+        middle, place = top + 32, first_place + index
+        medal = MEDALS.get(place)
+        box = (12, top, 588, top + 64)
+        edge = (*medal, 230) if medal else (255, 255, 255, 56)
+        if is_themed(background):  # the member's own background, with the same edge as glass
+            card.themed_box(box, 18, background)
+            card.draw.rounded_rectangle(card._scaled(box), radius=18 * DRAW_SCALE, outline=edge,
+                                        width=DRAW_SCALE * (2 if medal else 1))
+        else:
+            card.glass(box, 18, edge=edge, shade=70)
+
+        if medal:
+            card.circle((44, middle), 18, medal)
+        card.text((44, middle), place, 19 if place > 99 else 23, BACKGROUND if medal else MUTED_THEMED,
+                  True, "mm", max_width=46)
+        card.avatar(avatar, name, (100, middle), 44)
+        card.frame((100, middle), 44, frame)
+        card.text((136, top + 22), name, 25, bold=True, anchor="lm", max_width=290)
+        color = tier_color(level)
+        card.text((136, top + 47), f"{label} {level}", 18, color, True, "lm")
+        card.bar((292, top + 43, 432, top + 51), progress, color)
+        card.text((568, middle), short_number(amount), 29, medal or WHITE, True, "rm", max_width=130)
+    return card.to_png()
 
 
 TITLES = {"weekly": "This week", "monthly": "This month", "overall": "All time"}
 
 
 def _draw_leaderboard(entries, page, page_count, first_place, period="overall"):
-    height = HEADER + (len(entries) * ROW + 12 if entries else 96)
-    card = Canvas(WIDTH, height)
-    card.text((28, 38), TITLES[period], 32, bold=True, anchor="lm")
-    if entries:  # names the number column once, so rows don't repeat "XP"
-        card.text((570, 40), "XP", 20, MUTED, True, "rm")
-    if page_count > 1:
-        card.text((442, 40), f"Page {page + 1} of {page_count}", 20, MUTED, anchor="rm")
-
-    if not entries:
-        card.text((300, HEADER + 24), "No rankings yet", 28, bold=True, anchor="mm")
-        card.text((300, HEADER + 60), "Send a message to earn your first XP.", 22, MUTED, anchor="mm")
-
-    for index, entry in enumerate(entries):
-        _draw_row(card, HEADER + index * ROW, first_place + index, *entry)
-    return card.to_png()
+    rows = []
+    for name, avatar, xp, total_xp, frame, background in entries:
+        level = calculate_level(total_xp)
+        current, needed = progress_for(total_xp, level)
+        rows.append((name, avatar, xp, "Level", level, current / needed, frame, background))
+    return _draw_board(TITLES[period], "XP", rows, page, page_count, first_place,
+                       ("No rankings yet", "Send a message to earn your first XP."))
 
 
 async def create_leaderboard_card(guild, rows, page, total_members, page_size=10, period="overall", frames=None,
@@ -365,35 +412,13 @@ async def create_leaderboard_card(guild, rows, page, total_members, page_size=10
 
 
 def _draw_economy_leaderboard(entries, page, page_count, first_place, by="coins"):
-    height = HEADER + (len(entries) * ROW + 12 if entries else 96)
-    card = Canvas(WIDTH, height)
-    title = "Richest Stalls" if by == "coins" else "Economy Levels"
-    col_label = "NOODLES" if by == "coins" else "XP"
-    card.text((28, 38), title, 32, bold=True, anchor="lm")
-    if entries:
-        card.text((570, 40), col_label, 20, MUTED, True, "rm")
-    if page_count > 1:
-        card.text((442, 40), f"Page {page + 1} of {page_count}", 20, MUTED, anchor="rm")
-
-    if not entries:
-        card.text((300, HEADER + 24), "No economy data yet", 28, bold=True, anchor="mm")
-        card.text((300, HEADER + 60), "Use /daily or /cook to earn your first noodles.", 22, MUTED, anchor="mm")
-
-    for index, (name, avatar, amount, econ_xp, frame_key, background) in enumerate(entries):
-        top = HEADER + index * ROW
-        middle = top + ROW / 2
-        place = first_place + index
-        medal = MEDALS.get(place)
-        level = econ_ranks.level_of(econ_xp)
-        _row_panel(card, top, medal, background)
-        muted = MUTED_THEMED if is_themed(background) else MUTED
-        card.text((44, middle), place, 24, medal or muted, True, "mm", max_width=52)
-        card.avatar(avatar, name, (98, middle), 40)
-        card.frame((98, middle), 40, frame_key)
-        card.text((130, middle), name, 25, bold=True, anchor="lm", max_width=228)
-        card.text((442, middle), f"Econ Lv {level}", 20, tier_color(level), anchor="rm")
-        card.text((570, middle), short_number(amount), 26, medal or WHITE, True, "rm")
-    return card.to_png()
+    rows = []
+    for name, avatar, amount, econ_xp, frame, background in entries:
+        level, into, takes = econ_ranks.progress(econ_xp)
+        rows.append((name, avatar, amount, "Econ level", level, into / takes, frame, background))
+    title, unit = ("Richest stalls", "Noodles") if by == "coins" else ("Economy levels", "XP")
+    return _draw_board(title, unit, rows, page, page_count, first_place,
+                       ("No economy data yet", "Use /daily or /cook to earn your first noodles."))
 
 
 async def create_economy_leaderboard_card(guild, rows, page, total_members, page_size=10, by="coins", frames=None,

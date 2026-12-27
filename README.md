@@ -51,7 +51,7 @@ XP, rankings, system settings, and level rewards are saved in `levels.db` in the
 - `!leaderboard` - show the overall top 10. Use `!leaderboard weekly` or `!leaderboard monthly` for the current week or month.
 - `!lb` - leaderboard alias.
 
-The leaderboard has a menu for Weekly, Monthly or Overall, plus Previous and Next buttons. Weeks start on Monday and months on the 1st, using the host computer's clock. Weekly and monthly XP is counted from the day this feature is first run. Each page shows 10 members. Only the person who opened the leaderboard can use its buttons.
+The leaderboard is one box with Rank or Economy buttons, period buttons, the picture, then Previous and Next. Weeks start on Monday and months on the 1st, using the host computer's clock. Weekly and monthly XP is counted from the day this feature is first run. Each page shows 10 members. Only the person who opened the leaderboard can use its buttons.
 
 ### Administrator commands
 
