@@ -38,16 +38,22 @@ def facts(wallet, category, key):
         if key in wallet["weapons"] and lasts:
             durability = f"{wallet['uses'].get(key, lasts)} of {lasts} hunts left"
         return [("Shots per hunt", str(shots)), ("Hit chance on target", f"{accuracy:.0%}"),
-                ("Aim", "Also the squares beside it" if spread else "Your square only"),
+                ("Hits", "Your aim and the squares next to it" if spread else "Only the square you aim at"),
                 ("Durability", durability)]
     if category == "kitchen":
         _, effect, prices = kitchen.UPGRADES[key]
         level = wallet["upgrades"].get(key, 0)
-        unit = kitchen.TOOL_UNIT.get(key, "cooks")
-        lasts = (f"{kitchen.uses_left(wallet, key)} {unit} until it drops a level" if level else
-                 " / ".join(map(str, kitchen.TOOL_USES[key])) + f" {unit} at levels 1 / 2 / 3")
-        return [("Each level gives", effect[0].upper() + effect[1:]),
-                ("Your level", f"{level} of {len(prices)}"), ("Durability", lasts)]
+        unit = kitchen.TOOL_UNIT.get(key, "dishes")
+        if level:
+            after = f"drops to level {level - 1}" if level > 1 else "breaks"
+            lasts = f"{kitchen.uses_left(wallet, key)} {unit} until it {after}"
+        else:
+            lasts = f"{' / '.join(map(str, kitchen.TOOL_USES[key]))} {unit} at levels 1 / 2 / 3"
+        effect = effect[0].upper() + effect[1:]
+        if key == "stove":
+            effect = "13% shorter cooking cooldown"
+        return [("Each level gives", effect), ("Your level", f"{level} of {len(prices)}"),
+                ("Durability", lasts)]
     return [("Type", WHERE[category])]
 
 
@@ -58,7 +64,8 @@ def card(ctx, wallet, offer, category):
     if category == "weapons":
         about = offer.detail.split("\n")[0]
     elif category == "kitchen":
-        about = "A kitchen tool. It works as soon as you own it and wears out with use."
+        kind, use = ("Delivery gear", "delivery") if key == "bag" else ("A kitchen tool", "dish you cook")
+        about = f"{kind}. It works as soon as you own it and wears out a little with every {use}."
     else:
         about = offer.detail
     if category in ("backgrounds", "boards") and key in pictures.PICTURES:
@@ -66,7 +73,11 @@ def card(ctx, wallet, offer, category):
     embed = make_embed(ctx, title_of(category, key), about, "brand")
     for label, value in facts(wallet, category, key):
         embed.add_field(name=label, value=value)
-    status = f"Buy for {kitchen.coins(offer.price)}" if offer.action == "buy" else offer.status
+    status = offer.status
+    if offer.action == "buy":
+        level = wallet["upgrades"].get(key, 0) if category == "kitchen" else 0
+        verb = f"Upgrade to level {level + 1}" if level else "Buy"
+        status = f"{verb} for {kitchen.coins(offer.price)}"
     embed.add_field(name="Status", value=status)
     embed.set_footer(text=f"ID {code} · {name_of(category, key)}")
     return embed
@@ -95,16 +106,16 @@ def animal_card(ctx, wallet, key):
     chance = games.ANIMALS[key][0] / sum(games.ANIMALS[name][0] for name in pool)
     rarity = "Common" if chance >= 0.35 else "Uncommon" if chance >= 0.2 else "Rare" if chance >= 0.1 else "Very rare"
     embed = make_embed(ctx, named(key, key.title()),
-                       f"{rarity} animal that lives in **{area}**.", "brand")
+                       f"{'An' if rarity == 'Uncommon' else 'A'} {rarity.lower()} animal found in **{area}**.", "brand")
     for label, value in (
             ("Map", area),
-            ("Unlocks at", f"Economy level {level}" if level else "Open to all"),
+            ("Unlocks at", f"Economy level {level}" if level else "Open to everyone"),
             ("Appears in", f"{chance:.0%} of hunts there"),
             ("Reward", f"{kitchen.coins(round(pay * multiplier * games.LOWEST_BONUS))} to "
                        f"{kitchen.coins(round(pay * multiplier * games.CLEAN_BONUS))}"),
-            ("Moves", f"{moves:.0%} chance per turn"),
+            ("Chance to move", f"{moves:.0%} after your turn"),
             (f"{ctx.author.display_name} owns", str(wallet["trophies"].get(key, 0)))):
         embed.add_field(name=label, value=value)
     embed.set_image(url="attachment://habitat.png")
-    embed.set_footer(text=f"ID {ANIMAL_CODES[key]} · Fewer shots and moves pay more")
+    embed.set_footer(text=f"ID {ANIMAL_CODES[key]} · Use fewer shots and moves to earn more")
     return embed

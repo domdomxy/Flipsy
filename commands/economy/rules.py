@@ -18,23 +18,32 @@ RULES = (
 )
 
 
-def guide(prefix):
-    """(heading, text) pairs. Numbers come from the game settings, so they stay right."""
+def guide(prefix, ranked=True):
+    """(heading, text) pairs. Numbers come from the game settings, so they stay right.
+
+    ranked: whether this server has its chat ranking turned on.
+    """
     command = lambda name: f"`{prefix}{name}`"
     weapons = ", ".join(f"{name} {uses}" for name, uses in games.DURABILITY.items())
+    levels = ("Your **economy level** grows from working and doing tasks, is the same in every server, "
+              "and unlocks new places and gear.")
+    if ranked:
+        levels += (f"\nIt is not your **server rank** ({command('rank')}), which you earn by chatting "
+                   "and which is separate in each server.")
     return (
         ("Start here",
          f"{command('daily')} claims free noodles once a day and resets at midnight. "
          f"Keep your streak for bigger rewards.\n{command('profile')} shows your progress."),
+        ("Economy level and server rank" if ranked else "Economy level", levels),
         ("Earn",
          f"{command('cook')} cooks a dish every {kitchen.COOK_WAIT} seconds; "
-         f"{kitchen.GOAL_COOKS} a day earns a {kitchen.GOAL_BONUS} bonus.\n"
+         f"{kitchen.GOAL_COOKS} a day earns a {kitchen.GOAL_BONUS} coin bonus.\n"
          f"{command('deliver')} delivers an order.\n"
          f"{command('hunt')}: aim with the arrows, then shoot. Fewer moves and shots pay more.\n"
          f"{command('tasks')} has daily, weekly and monthly rewards."),
         ("Upgrade",
          f"{command('shop')} sells weapons, kitchen tools and cosmetics.\n"
-         f"{command('use w2')} equips the bow; every item's ID is in your inventory. Kitchen tools wear out too and drop a level when they do. Weapons wear out after some hunts ({weapons}).\n"
+         f"{command('use w2')} equips the bow; every item's ID is in your inventory.\nWeapons wear out after some hunts ({weapons}). Kitchen tools wear out too, and drop a level when they do.\n"
          f"{command('inventory')} and {command('recipes')} show what you have."),
         ("Gamble",
          f"{command('coinflip 100')}, {command('slots 100')}, {command('blackjack 100')}, "
@@ -50,7 +59,9 @@ def guide(prefix):
 def rules_embed(bot, guild):
     lines = "\n".join(f"**{number}.** {rule}" for number, rule in enumerate(RULES, 1))
     embed = build_embed(bot, guild, "Economy rules and guide", lines, "brand")
-    for heading, text in guide(bot.prefixes.get(guild)):
+    levels = bot.get_cog("Levels")
+    ranked = levels is None or levels.store.is_enabled(guild.id)
+    for heading, text in guide(bot.prefixes.get(guild), ranked):
         embed.add_field(name=heading, value=text, inline=False)
     return embed
 

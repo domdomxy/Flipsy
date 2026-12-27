@@ -13,11 +13,11 @@ from .item_info import name_of
 from .store import EconomyError
 
 CATEGORIES = {  # key: (label, description)
-    "weapons": ("Weapons", "Hunting gear for !hunt"),
-    "kitchen": ("Kitchen tools", "Upgrades for !cook"),
-    "backgrounds": ("Rank backgrounds", "Custom backgrounds for !rank"),
-    "boards": ("Leaderboard backgrounds", "Backgrounds for !leaderboard"),
-    "frames": ("Icon decorations", "Avatar frames for !rank and !leaderboard"),
+    "weapons": ("Weapons", "Hunting gear for /hunt"),
+    "kitchen": ("Kitchen tools", "Upgrades for /cook and /deliver"),
+    "backgrounds": ("Rank backgrounds", "Custom backgrounds for /rank"),
+    "boards": ("Leaderboard backgrounds", "Backgrounds for /leaderboard"),
+    "frames": ("Icon decorations", "Avatar frames for /rank and /leaderboard"),
 }
 PAGE_SIZE = 5
 WEAPON_NOTES = {
@@ -64,9 +64,9 @@ def kitchen_offers(wallet):
         bar = "■" * level + "□" * (len(prices) - level)
         detail = f"{effect[0].upper()}{effect[1:]} per level.\n-# {bar} level {level}/{len(prices)}"
         if level:
-            detail += f" · {kitchen.uses_left(wallet, key)} {kitchen.TOOL_UNIT.get(key, 'cooks')} left"
+            detail += f" · {kitchen.uses_left(wallet, key)} {kitchen.TOOL_UNIT.get(key, 'dishes')} left"
         else:
-            detail += f" · lasts {kitchen.TOOL_USES[key][0]} {kitchen.TOOL_UNIT.get(key, 'cooks')}"
+            detail += f" · lasts {kitchen.TOOL_USES[key][0]} {kitchen.TOOL_UNIT.get(key, 'dishes')}"
         if level >= len(prices):
             yield Offer(key, name, detail, "Maxed out")
         elif econ_level < req:
@@ -204,12 +204,15 @@ class ShopView(discord.ui.LayoutView):
             icon = (LOOKS if self.category in cosmetics.KINDS else ITEMS).get(offer.key, "")
             price = kitchen.coins(offer.price) if offer.action == "buy" else offer.status
             mark = "› " if self.picked and offer.key == self.picked.key else ""
-            # Names and IDs are inline code, so a tap copies them for !buy, !use and !item.
             lines += [f"{mark}{icon} `{name}` `{code}` · {price}", offer.detail]
             if self.category in ("backgrounds", "boards") and offer.key in pictures.PICTURES:
                 lines.append(f"-# [About the picture]({pictures.page_url(offer.key)})")
             lines.append("")
-        lines.append("-# Tap a name or ID to copy it. `!buy`, `!use` and `!item` accept either.")
+        prefix = self.bot.prefixes.get(self.guild)
+        commands = f"`{prefix}item` or `{prefix}buy`"
+        if self.category != "kitchen":  # tools need no equipping
+            commands = f"`{prefix}item`, `{prefix}buy` or `{prefix}use`"
+        lines.append(f"-# You can type an item's name or ID after {commands}.")
         if pages > 1:
             lines.append(f"Page {self.page + 1} of {pages}")
         title = f"Shop: {CATEGORIES[self.category][0]}"
@@ -228,7 +231,11 @@ class ShopView(discord.ui.LayoutView):
 
     async def preview(self, member):
         """The buyer's own rank card (or leaderboard) wearing the picked item, with sample numbers."""
-        image = await item_art.picture(self.category, self.picked.key, member, self.guild, self.wallet())
+        wallet = self.wallet()
+        level = None
+        if self.category == "kitchen" and self.picked.action == "buy":  # what buying would give
+            level = wallet["upgrades"].get(self.picked.key, 0) + 1
+        image = await item_art.picture(self.category, self.picked.key, member, self.guild, wallet, level)
         return discord.File(image, filename="preview.png")
 
     async def interaction_check(self, interaction):
@@ -252,7 +259,7 @@ class ShopView(discord.ui.LayoutView):
         except EconomyError as error:
             await self.update(interaction, str(error))
             return
-        await self.update(interaction, f"Bought **{offer.name}**. Details: `!item {CODES[self.category, offer.key]}`")
+        await self.update(interaction, f"Bought **{offer.name}**. Details: `{self.bot.prefixes.get(self.guild)}item {CODES[self.category, offer.key]}`")
 
     async def on_timeout(self):
         disable(self)
