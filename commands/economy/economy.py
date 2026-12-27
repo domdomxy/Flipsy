@@ -9,11 +9,12 @@ from discord.ext import commands
 from core.ui import make_embed, reply
 
 from ..catalog import meta
-from . import kitchen, ranks
+from . import kitchen, kitchen_art, ranks
 from .kitchen import coins
 from .base import EconomyCog
 from .confirm import confirm
 from .games import check_bet
+from .inventory import open_inventory
 from .kitchen import MAX_BET, coins
 from .profile import open_profile
 from .shop import ShopView, offers, purchase
@@ -25,11 +26,12 @@ from .rules import RULES_VERSION, rules_embed
 class LocationSelectView(discord.ui.View):
     """Select menu at the bottom of !cook / !deliver to switch unlocked locations."""
 
-    def __init__(self, wallets, owner_id, field, options, active):
+    def __init__(self, wallets, owner_id, field, options, active, locked=None):
         super().__init__(timeout=120)
         self.wallets = wallets
         self.owner_id = owner_id
         self.field = field
+        self.locked = locked or {}  # label: economy level that unlocks it
         select = discord.ui.Select(
             placeholder="Switch location...",
             options=[
@@ -48,6 +50,10 @@ class LocationSelectView(discord.ui.View):
 
     async def on_select(self, interaction: discord.Interaction):
         chosen = interaction.data["values"][0]
+        if chosen in self.locked:
+            await interaction.response.send_message(
+                f"**{chosen}** unlocks at economy level {self.locked[chosen]}.", ephemeral=True)
+            return
         self.wallets.set_choice(interaction.guild.id, self.owner_id, self.field, chosen)
         for item in self.children:
             if isinstance(item, discord.ui.Select):
@@ -55,6 +61,23 @@ class LocationSelectView(discord.ui.View):
                     opt.default = opt.value == chosen
         await interaction.response.edit_message(view=self)
         await interaction.followup.send(f"Location set to **{chosen}** for next time.", ephemeral=True)
+
+
+def cook_embed(ctx, result):
+    """The dish, what it paid and what's in the wallet. Extras only when they happen."""
+    notes = [f"{result['rarity']} dish, made at your {result['kitchen']}."]
+    if result["new"]:
+        notes.append(f"New in your recipe book ({result['found']}/{len(kitchen.DISHES)}): "
+                     f"{coins(result['bonus'])} extra")
+    if result["goal"]:
+        notes.append(f"Daily goal done: {coins(result['goal'])} extra")
+    embed = make_embed(ctx, result["dish"], "\n".join(notes), "brand")
+    embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
+    embed.remove_footer()
+    embed.timestamp = None
+    embed.add_field(name="Earned", value=coins(result["pay"]))
+    embed.add_field(name="Balance", value=coins(result["balance"]))
+    return embed
 
 
 class CoinflipView(discord.ui.View):
@@ -148,23 +171,20 @@ class Economy(EconomyCog):
         result = await self.attempt(ctx, self.wallets.cook, ctx.author.id, time.time())
         if result is None:
             return
-        lines = [f"You cooked **{result['dish']}** ({result['rarity']}).",
-                 f"**Earned:** {coins(result['pay'])}"]
-        if result["new"]:
-            lines.append(f"**New recipe:** {coins(result['bonus'])} bonus "
-                         f"({result['found']}/{len(kitchen.DISHES)} found)")
-        if result["goal"]:
-            lines.append(f"**Daily goal done:** {coins(result['goal'])} bonus")
-        lines += [f"**Balance:** {coins(result['balance'])}", f"**Next cook:** <t:{int(result['next']) + 1}:R>"]
-        econ_level = self.economy_level(ctx) if hasattr(self, "bot") else 0
-        unlocked = kitchen.unlocked_kitchens(econ_level)
-        if len(unlocked) > 1:
-            options = [(name, f"{mult}x pay (Lv {req}+)") for req, name, mult in unlocked]
-            view = LocationSelectView(self.wallets, ctx.author.id, "kitchen", options, result["kitchen"])
-            await ctx.send(embed=make_embed(ctx, f"Order up — {result['kitchen']}", "\n".join(lines), "brand"),
-                           view=view)
-        else:
-            await reply(ctx, f"Order up — {result['kitchen']}", "\n".join(lines), "brand")
+        level = self.economy_level(ctx) if hasattr(self, "bot") else 0
+        choices, locked = [], {}
+        for required, name, mult in kitchen.KITCHENS:  # every kitchen, so people see what's ahead
+            detail = f"{mult}x pay"
+            if level < required:
+                locked[name] = required
+                detail += f", unlocks at level {required}"
+            choices.append((name, detail))
+        view = LocationSelectView(
+            self.wallets, ctx.author.id, "kitchen", choices, result["kitchen"], locked)
+        embed = cook_embed(ctx, result)
+        embed.set_image(url="attachment://kitchen.png")
+        picture = discord.File(kitchen_art.render(result["kitchen"], result["rarity"]), "kitchen.png")
+        await ctx.send(embed=embed, file=picture, view=view)
         self.record_task(ctx, "cook")
         await self.schedule_reminder(ctx, "cook", result["next"])
 
@@ -188,6 +208,12 @@ class Economy(EconomyCog):
     @app_commands.describe(member="Whose profile (yours if empty)")
     async def profile(self, ctx, member: discord.Member = None):
         await open_profile(ctx, self.wallets, member or ctx.author)
+
+    @commands.hybrid_command(name="inventory", aliases=["inv", "bag"], **meta("inventory"))
+    @commands.guild_only()
+    @app_commands.describe(member="Whose inventory (yours if empty)")
+    async def inventory(self, ctx, member: discord.Member = None):
+        await open_inventory(ctx, self.wallets, member or ctx.author)
 
     @commands.hybrid_command(name="recipes", aliases=["book"], **meta("recipes"))
     @commands.guild_only()
@@ -279,18 +305,25 @@ class Economy(EconomyCog):
         result = await self.attempt(ctx, self.wallets.deliver, ctx.author.id, now)
         if result:
             pay, balance, place = result
-            text = (f"You delivered an order to **{place}** and earned {coins(pay)}. "
-                    f"You now have {coins(balance)}.")
-            econ_level = self.economy_level(ctx) if hasattr(self, "bot") else 0
-            unlocked = kitchen.unlocked_places(econ_level)
+            ready = now + kitchen.deliver_wait(place)
+            embed = make_embed(ctx, place, "Order dropped off.", "brand")
+            embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
+            embed.remove_footer()
+            embed.timestamp = None
+            embed.add_field(name="Earned", value=coins(pay))
+            embed.add_field(name="Balance", value=coins(balance))
+            embed.add_field(name="Next order", value=f"<t:{int(ready) + 1}:R>")
+
+            options = {}
+            unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)
             if len(unlocked) > 1:
-                options = [(name, f"{low}-{high} coins (Lv {req}+)") for req, name, (low, high) in unlocked]
-                view = LocationSelectView(self.wallets, ctx.author.id, "deliver_place", options, place)
-                await ctx.send(embed=make_embed(ctx, "Delivery", text, "success"), view=view)
-            else:
-                await reply(ctx, "Delivery", text, "success")
+                choices = [(name, f"{low}-{high} noodles, {kitchen.deliver_wait(name) // 60} min")
+                           for _, name, (low, high) in unlocked]
+                options["view"] = LocationSelectView(
+                    self.wallets, ctx.author.id, "deliver_place", choices, place)
+            await ctx.send(embed=embed, **options)
             self.record_task(ctx, "deliver")
-            await self.schedule_reminder(ctx, "deliver", now + kitchen.DELIVER_WAIT)
+            await self.schedule_reminder(ctx, "deliver", ready)
 
     @commands.hybrid_command(name="coinflip", aliases=["cf"], **meta("coinflip"))
     @commands.guild_only()

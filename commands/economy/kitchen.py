@@ -6,8 +6,11 @@ from core.config import COIN
 DAILY_WAIT = 20 * 3600      # a little under a day, so claim times don't drift later
 STREAK_LIMIT = 48 * 3600    # miss this long and the streak starts over
 DAILY_BASE, STREAK_STEP, STREAK_CAP, WEEK_BONUS = 200, 25, 14, 500
-COOK_WAIT = 10              # TESTING VALUE: set back to 30 * 60 before real use
-DELIVER_WAIT = 60 * 60
+COOK_WAIT = 30              # seconds; the faster stove brings it down to 18
+# Minutes before the next order, by where the last one went: further away takes longer.
+DELIVER_MINUTES = {"Neighborhood Alley": 20, "Downtown Office": 30,
+                   "Neon Night Market": 40, "Royal Penthouse": 50}
+DEFAULT_DELIVER_MINUTES = 30
 DELIVER_PAY = (100, 180)
 MAX_BET = 5000
 GOAL_COOKS, GOAL_BONUS = 5, 300   # cook this many times in a day (UTC) for a bonus
@@ -68,6 +71,11 @@ def kitchen_for(level, chosen=None):
                 return name, mult
     _, name, mult = unlocked[-1]
     return name, mult
+
+
+def deliver_wait(place):
+    """Seconds of rest after delivering to this place."""
+    return 60 * DELIVER_MINUTES.get(place, DEFAULT_DELIVER_MINUTES)
 
 
 def unlocked_places(level):

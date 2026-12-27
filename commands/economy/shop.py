@@ -19,7 +19,7 @@ WEAPON_NOTES = {
     "slingshot": "Free and never breaks",
     "bow": "A steady first upgrade",
     "shotgun": "Also hits the squares next to your aim",
-    "rifle": "Never misses a target in its sights",
+    "rifle": "Gives you a fourth shot",
 }
 
 

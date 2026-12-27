@@ -16,7 +16,8 @@ from .merge import merge_wallets
 
 # Names typed in the trade command, mapped to the stored trophy names.
 ANIMAL_ITEMS = {"rabbit": "rabbit", "duck": "duck", "deer": "deer", "boar": "boar",
-                "wolf": "wolf", "bear": "bear", "stag": "golden stag"}
+                "wolf": "wolf", "bear": "bear", "stag": "golden stag", "squirrel": "squirrel",
+                "frog": "frog", "crocodile": "crocodile", "goat": "goat", "eagle": "eagle", "drake": "drake"}
 
 
 class EconomyError(Exception):
@@ -129,12 +130,12 @@ class Wallets:
 
     def deliver(self, guild_id, user_id, now, rng=random):
         def action(db, wallet):
-            ready = wallet["delivered_at"] + kitchen.DELIVER_WAIT
+            ready = wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"))
             if now < ready:
                 raise EconomyError(f"Your scooter needs a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
             econ_level = ranks.level_of(wallet["xp"])
             place, pay = kitchen.deliver_place(econ_level, rng, chosen=wallet.get("deliver_place"))
-            wallet["delivered_at"] = now
+            wallet["delivered_at"], wallet["delivered_to"] = now, place
             wallet["balance"] += pay
             ranks.gain(wallet, ranks.DELIVER_XP)
             return pay, wallet["balance"], place

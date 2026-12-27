@@ -3,35 +3,41 @@ import random
 
 from .kitchen import MAX_BET
 
-HUNT_WAIT = 60
+HUNT_WAIT = 25
 COLUMNS, ROWS = 5, 3
-HUNT_TURNS = 16
+HUNT_TURNS = 12
 
 # name: (price, shots, hit chance, reaches neighbouring squares)
 WEAPONS = {
-    "slingshot": (0, 3, 0.70, False),
-    "bow": (1500, 3, 0.85, False),
-    "shotgun": (5000, 3, 0.90, True),
-    "rifle": (12000, 4, 1.00, False),
+    "slingshot": (0, 3, 0.45, False),
+    "bow": (1500, 3, 0.60, False),
+    "shotgun": (5000, 3, 0.65, True),
+    "rifle": (12000, 4, 0.70, False),
 }
 # How many hunts a bought weapon lasts. The free slingshot never breaks.
 DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 20}
 WEAPON_LEVELS = {"slingshot": 0, "bow": 0, "shotgun": 3, "rifle": 6}
 # name: (how often it appears, pay, chance it moves after your turn)
 ANIMALS = {
-    "rabbit": (40, 60, 0.20),
-    "duck": (30, 80, 0.25),
-    "deer": (18, 200, 0.15),
-    "boar": (10, 300, 0.12),
-    "wolf": (12, 450, 0.22),
-    "bear": (6, 700, 0.18),
-    "golden stag": (2, 1200, 0.35),
+    "rabbit": (40, 60, 0.27),
+    "duck": (30, 80, 0.32),
+    "deer": (18, 200, 0.22),
+    "boar": (10, 300, 0.19),
+    "wolf": (12, 450, 0.30),
+    "bear": (6, 700, 0.25),
+    "golden stag": (2, 1200, 0.42),
+    "squirrel": (30, 80, 0.32),
+    "frog": (40, 70, 0.27),
+    "crocodile": (10, 300, 0.19),
+    "goat": (18, 220, 0.22),
+    "eagle": (10, 350, 0.35),
+    "drake": (3, 1500, 0.42),
 }
 HUNT_AREAS = (
-    (0, "Whispering Woods", 1.0, ("rabbit", "duck", "deer")),
-    (2, "Misty Marsh", 1.25, ("duck", "deer", "boar")),
-    (5, "Highland Ridge", 1.5, ("deer", "boar", "wolf", "golden stag")),
-    (8, "Dragon's Hollow", 2.0, ("boar", "wolf", "bear", "golden stag")),
+    (0, "Whispering Woods", 1.0, ("rabbit", "squirrel", "deer")),
+    (2, "Misty Marsh", 1.25, ("frog", "duck", "crocodile")),
+    (5, "Highland Ridge", 1.5, ("goat", "wolf", "eagle")),
+    (8, "Dragon's Hollow", 2.0, ("boar", "bear", "golden stag", "drake")),
 )
 
 
@@ -64,7 +70,8 @@ class Hunt:
             self.target = (rng.randrange(COLUMNS), rng.randrange(ROWS))
         self.turns = HUNT_TURNS
         self.state = "playing"  # then "hit" or "escaped"
-        self.note = f"[{self.area}] A {self.animal} appears. Line up your shot."
+        article = "An" if self.animal[0] in "aeiou" else "A"
+        self.note = f"{article} {self.animal} appears. Line up your shot."
 
     def _end_turn(self):
         self.turns -= 1

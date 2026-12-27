@@ -14,7 +14,8 @@ from .kitchen import coins
 from .rules import RULES_VERSION
 from .store import EconomyError
 
-Item = Literal["bow", "shotgun", "rifle", "rabbit", "duck", "deer", "boar", "stag"]
+Item = Literal["bow", "shotgun", "rifle", "rabbit", "duck", "deer", "boar", "stag", "wolf", "bear",
+               "squirrel", "frog", "crocodile", "goat", "eagle", "drake"]
 
 
 class TradeView(discord.ui.View):

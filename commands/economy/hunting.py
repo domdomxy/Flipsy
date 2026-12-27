@@ -59,16 +59,29 @@ class HuntView(discord.ui.View):
 
     def page(self):
         hunt = self.hunt
-        lines = [hunt.note, f"**Weapon:** {hunt.weapon}  |  **Shots:** {hunt.shots}  |  **Turns:** {hunt.turns}"]
-        if self.left == 0:
-            lines.append(f"Your {hunt.weapon} is worn out: this is its last hunt.")
-        elif self.left is not None:
-            lines.append(f"Your {hunt.weapon} has {self.left} hunt(s) left after this one.")
+        text = hunt.note
         if hunt.state == "hit":
-            lines.append(f"You earned {coins(hunt.pay)}.")
-        embed = make_embed(self.ctx, f"The hunt — {hunt.area}", "\n".join(lines), "brand")
+            text += f"\nYou earned {coins(hunt.pay)}."
+        embed = make_embed(self.ctx, hunt.area, text, "brand")
+        embed.set_author(name=self.ctx.author.display_name, icon_url=self.ctx.author.display_avatar.url)
+        embed.timestamp = None
         embed.set_image(url="attachment://hunt.png")
+
+        # Shots are drawn on the picture, so only what it can't show goes underneath.
+        details = [hunt.weapon.title()]
+        if hunt.state == "playing":
+            details.append(f"{hunt.turns} turns left")
+        if self.left == 0:
+            details.append("breaks after this hunt" if hunt.state == "playing" else "broke")
+        elif self.left is not None and self.left <= 2:
+            details.append(f"{self.left} more hunt{'s' if self.left > 1 else ''} before it breaks")
+        embed.set_footer(text=" · ".join(details))
         return embed, discord.File(render(hunt), "hunt.png")
+
+    def broken_notice(self):
+        prefix = self.cog.bot.prefixes.get(self.ctx.guild)
+        return (f"{self.ctx.author.mention}, your **{self.hunt.weapon}** broke. You're back to the "
+                f"slingshot. Get a new one in `{prefix}shop weapons`.")
 
     async def interaction_check(self, interaction):
         if interaction.user.id == self.ctx.author.id:
@@ -93,6 +106,8 @@ class HuntView(discord.ui.View):
         embed, file = self.page()
         await interaction.response.edit_message(
             embed=embed, attachments=[file], view=None if self.is_finished() else self)
+        if self.left == 0 and self.hunt.state != "playing":
+            await interaction.followup.send(self.broken_notice())
         if before is not None:  # after answering, which Discord wants within 3 seconds
             await self.cog.announce_level(self.ctx, before)
 
@@ -101,6 +116,8 @@ class HuntView(discord.ui.View):
         if self.message:
             try:
                 await self.message.edit(view=None)
+                if self.left == 0:  # walking away still uses up the last hunt
+                    await self.message.reply(self.broken_notice())
             except discord.HTTPException:
                 pass
 
