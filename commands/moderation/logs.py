@@ -12,11 +12,11 @@ from core.ui import reply
 from ..catalog import meta
 from .log_embeds import build_log
 
-KINDS = ("ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
+KINDS = ("warn", "ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
          "role", "restore", "clear", "lock", "unlock", "cooldown", "blacklist", "unblacklist", "antiraid", "antispam", "lockdown")
 Kind = Literal[("all",) + KINDS]
 # Punishments go to "public" channels; every other kind goes to "private" ones.
-PUBLIC_KINDS = frozenset({"ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
+PUBLIC_KINDS = frozenset({"warn", "ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
                           "blacklist", "unblacklist"})
 Shows = Literal["all", "public", "private"]
 MAX_LOG_CHANNELS = 5  # every entry is sent once per channel
@@ -133,21 +133,6 @@ class ModLog(commands.Cog):
         await reply(ctx, "Can't use that channel",
                     "Pick a text channel where I can view, send messages and embed links.", "warning")
         return False
-
-    @modlog.command(name="set", **meta("modlog set"))
-    @commands.guild_only()
-    @commands.has_guild_permissions(administrator=True)
-    @app_commands.describe(channel="The only channel that receives the logs (defaults to this one)")
-    async def modlog_set(self, ctx, channel: discord.TextChannel = None):
-        channel = channel or ctx.channel
-        if not await self.check_usable(ctx, channel):
-            return
-        if self.store.log_targets(ctx.guild.id) == {channel.id: "all"}:
-            await reply(ctx, "Already set", f"Logs already go only to {channel.mention}.", "warning")
-            return
-        self.store.clear_log_channels(ctx.guild.id)
-        self.store.add_log_channel(ctx.guild.id, channel.id)
-        await reply(ctx, "Log channel set", f"Moderation logs will go to {channel.mention}.", "success")
 
     @modlog.command(name="add", **meta("modlog add"))
     @commands.guild_only()

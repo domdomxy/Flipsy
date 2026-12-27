@@ -5,6 +5,8 @@ from contextlib import closing
 from .config import MODERATION_DATABASE
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER, user_id INTEGER,
+    moderator_id INTEGER, reason TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS log_channels (guild_id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS log_targets (guild_id INTEGER, channel_id INTEGER, shows TEXT NOT NULL DEFAULT 'all',
     PRIMARY KEY (guild_id, channel_id));
@@ -32,6 +34,29 @@ class ModStore:
         with closing(sqlite3.connect(self.path)) as db:
             with db:
                 return db.execute(query, parameters).fetchall()
+
+    # ---- Warnings
+
+    def add_warning(self, guild_id, user_id, moderator_id, reason, at):
+        """Returns how many warnings this member now has here."""
+        self._run("INSERT INTO warnings (guild_id, user_id, moderator_id, reason, at) VALUES (?, ?, ?, ?, ?)",
+                  guild_id, user_id, moderator_id, reason, at)
+        return len(self.warnings(guild_id, user_id))
+
+    def warnings(self, guild_id, user_id):
+        """(id, moderator_id, reason, at), newest first."""
+        return self._run("SELECT id, moderator_id, reason, at FROM warnings "
+                         "WHERE guild_id = ? AND user_id = ? ORDER BY id DESC", guild_id, user_id)
+
+    def remove_warning(self, guild_id, warning_id):
+        """Returns False if this server has no such warning."""
+        return bool(self._run("DELETE FROM warnings WHERE guild_id = ? AND id = ? RETURNING id",
+                              guild_id, warning_id))
+
+    def clear_warnings(self, guild_id, user_id):
+        count = len(self.warnings(guild_id, user_id))
+        self._run("DELETE FROM warnings WHERE guild_id = ? AND user_id = ?", guild_id, user_id)
+        return count
 
     # ---- Log channels
 

@@ -10,8 +10,7 @@ from .editor import MessageEditor, PanelEditor
 from .panel import button_label, panel_embed
 from .service import TicketError, TicketService
 from .store import TicketStore
-from .topics import TopicPicker
-from .views import ClosedControls, PanelView, SubjectForm, TicketControls
+from .views import ClosedControls, PanelView, TicketControls
 
 admin = commands.has_guild_permissions(administrator=True)
 
@@ -83,8 +82,7 @@ class Tickets(commands.Cog):
     @commands.hybrid_group(aliases=["tickets"], invoke_without_command=True, **meta("ticket"))
     @commands.guild_only()
     async def ticket(self, ctx):
-        prefix = self.bot.prefixes.get(ctx.guild)
-        lines = [f"Need help? Use `{prefix}ticket open` or the ticket panel."]
+        lines = ["Need help? Press the button on the ticket panel."]
         if self.service.is_staff(ctx.author):
             waiting = [f"<#{row['channel_id']}>: " + (f"<@{row['claimer_id']}>" if row["claimer_id"] else "unassigned")
                        for row in self.store.open_tickets_of(ctx.guild.id)]
@@ -152,17 +150,6 @@ class Tickets(commands.Cog):
     async def disable(self, ctx):
         self.store.disable(ctx.guild.id)
         await reply(ctx, "Tickets", "New tickets are now off. Existing tickets are kept. Run `ticket setup` to turn them back on.", "success")
-
-    @ticket.command(name="open", **meta("ticket open"))
-    @commands.guild_only()
-    @commands.cooldown(1, 30, commands.BucketType.member)
-    async def open_ticket(self, ctx, *, subject: str = ""):
-        # A typed subject is a clear request; otherwise show the categories first.
-        if not subject and self.store.topics(ctx.guild.id):
-            await ctx.send("What can we help you with?", view=TopicPicker(self.service, ctx.guild.id, SubjectForm),
-                           ephemeral=True)
-            return
-        await self.perform(ctx, self.service.open(ctx.author, subject))
 
     @ticket.command(name="claim", **meta("ticket claim"))
     @commands.guild_only()

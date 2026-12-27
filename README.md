@@ -59,7 +59,7 @@ Replace `!` with the server's current prefix.
 
 - `!levels enable` - enable XP collection and level-up announcements.
 - `!levels disable` - pause XP collection and level-up announcements. Existing XP and rewards are kept.
-- `!levels status` - check whether the system is enabled.
+- `!status` - see whether levels are on.
 - `!levelreward add 5 @Member` - give the Member role when someone reaches level 5.
 - `!levelreward add 10 @Veteran` - add another reward.
 - `!levelreward remove 10 @Veteran` - remove one role reward from level 10.
@@ -104,18 +104,18 @@ One global level, separate from each server's chat levels. You earn XP from `!da
 
 ## Confirmations
 
-`!give`, `!gift`, `!take`, `!buy` and `!trade` ask for Confirm or Cancel first (30 seconds). A trade still needs the buyer to press Accept.
+`!give`, `!gift`, `!take` and `!trade` ask for Confirm or Cancel first (30 seconds). A trade still needs the buyer to press Accept.
 
 ## Noodle economy
 
 Members must agree to the rules (**I agree** button) before using any economy command, once in total. Edit them in `commands/economy/rules.py` and raise `RULES_VERSION` to ask everyone again.
 
-- `!daily`, `!cook`, `!cooldowns`, `!balance`, `!rich`, `!inventory`, `!recipes`, `!shop`, `!buy`, `!give`
+- `!daily`, `!cook`, `!cooldowns`, `!balance`, `!rich`, `!inventory`, `!recipes`, `!shop`, `!give`
 - `!deliver` (20 to 50 minute cooldown, depending on where you go), `!coinflip 100 tails` (up to 5,000 per bet), and a bonus for cooking 5 times in a day.
 - `!gift @member 1000`, `!take @member 1000` - bot owner only.
 - Cooldowns and rewards are at the top of `commands/economy/kitchen.py`. Cooking has a 30 second cooldown (18 with the best stove) and hunting 25 seconds, counted from the end of the hunt.
 - `!slots 100`, `!blackjack 100` - casino games, up to 5,000 per bet.
-- `!hunt` - aim with the arrow buttons and shoot. `!profile` shows weapons and trophies, `!arm bow` equips one you own. Buy weapons and kitchen tools in `!shop` (menus) or with `!buy`.
+- `!hunt` - aim with the arrow buttons and shoot. `!profile` shows weapons and trophies, `!arm bow` equips one you own. Buy weapons and kitchen tools in `!shop`.
 - `!profile [@member]` - level, noodles, gear and trophies.
 - Bought weapons wear out (bow 10 hunts, shotgun 15, rifle 20). Change `DURABILITY` in `commands/economy/games.py`.
 - Cooldown notices delete themselves when the cooldown ends.
@@ -215,7 +215,7 @@ Boomer needs **Manage Channels**, **Manage Roles**, **Move Members** and **Conne
 1. An administrator runs `!ticket setup @Staff #support`. Boomer creates a **Tickets** category and posts an **Open a ticket** button.
 2. Optional: staff run `!ticket panel` to change the panel and the message inside new tickets. The message can use `{user}`, `{subject}`, `{details}`, `{number}` and `{server}`.
 3. Optional: `!ticket transcripts #private-channel` keeps a text copy of every deleted ticket.
-4. Members press the button (or run `!ticket open <subject>`) and get a private channel. Each member can have one open ticket.
+4. Members press the button and get a private channel. Each member can have one open ticket.
 
 Staff can claim, unclaim, close, reopen and delete tickets, and use `!ticket add` / `!ticket remove`. The staff role and anyone with **Manage Server** count as staff. Boomer needs **Manage Channels** and **Manage Roles**.
 
@@ -232,13 +232,13 @@ Staff (**Manage Server**, **Manage Messages** or **Timeout Members**) can switch
 - `!command disable music` - off in the whole server.
 - `!command enable music #music` - then allow it in one channel.
 - `!command disable rank #general` - off in one channel.
-- `!command list [#channel]` shows every command and whether it is enabled. `!command reset` removes all rules and needs **Manage Server**. Quote two-word names: `"ticket open"`.
+- `!command list [#channel]` shows every command and whether it is enabled. `!command reset` removes all rules and needs **Manage Server**. Quote two-word names: `"ticket close"`.
 
 Channel rules beat server rules, and threads follow their parent channel. `help`, `command`, `prefix`, `blacklist` and `servers` can't be turned off. Buttons already posted (ticket panels, menus) keep working.
 
 ## Log channels
 
-Administrators can send the moderation log to up to 5 channels with `!modlog add` and `!modlog remove`. `!modlog set` replaces them all with one that shows everything.
+Administrators can send the moderation log to up to 5 channels with `!modlog add` and `!modlog remove`. Use `!modlog remove` to drop one.
 
 Each channel shows `all`, `public` or `private` logs:
 
@@ -272,3 +272,10 @@ Lockdown needs Administrator to use, and the bot needs Manage Roles plus the per
 ## Tasks
 
 `!tasks` shows daily, weekly and monthly lists on your shop background, mixing work (cook, deliver, hunt, daily bowl) with fun (social commands, rock paper scissors, duels, ship and vibecheck). Reroll lets you pick one unfinished task to swap; each task slot can be rerolled once per period. Targets and rewards are in `commands/economy/task_store.py`.
+
+## Warnings and reminders
+
+- `!warn @member reason` records a warning and messages the member. `!warnings @member` lists them; `!warnings remove <number>` and `!warnings clear @member` delete them. Needs **Moderate Members**.
+- `!remind 2h text` sends the reminder later, in the same channel or by DM. `!remind list` and `!remind cancel <number>` manage them.
+- Claiming every task on a daily, weekly or monthly list pays a one-time bonus.
+- `!gift` and `!take` are bot-owner prefix commands only.

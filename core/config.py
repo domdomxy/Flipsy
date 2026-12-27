@@ -15,6 +15,7 @@ TAGS_DATABASE = ROOT / "tags.db"
 GIVEAWAYS_DATABASE = ROOT / "giveaways.db"
 NOODLECORE_URL = "https://noodlecore.net/"
 ECONOMY_DATABASE = ROOT / "economy.db"
+REMINDERS_DATABASE = ROOT / "reminders.db"
 COIN = "<:coin:1586467132043034774>"  # the face of the noodle coin
 DEFAULT_PREFIX = "!"
 
@@ -42,12 +43,14 @@ EXTENSIONS = (
     "commands.moderation.raid",
     "commands.moderation.roles",
     "commands.moderation.toggles",
+    "commands.moderation.warns",
     "commands.music.music",
     "commands.tickets.tickets",
     "commands.utility.blacklist",
     "commands.utility.giveaway",
     "commands.utility.polls",
     "commands.utility.prefix",
+    "commands.utility.remind",
     "commands.utility.servers",
     "commands.utility.snipe",
     "commands.utility.tags",

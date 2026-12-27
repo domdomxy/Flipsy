@@ -10,3 +10,5 @@ __pycache__/
 prefixes.json
 # Downloaded background pictures
 assets/
+prefixes.json.tmp
+prefixes.corrupt.json

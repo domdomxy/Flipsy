@@ -1,8 +1,9 @@
-discord.py[voice]>=2.7.0
-aiohttp
-python-dotenv
-Pillow>=10.0.0
+discord.py[voice]==2.7.1
+aiohttp==3.14.5
+python-dotenv==1.2.4
+Pillow==13.0.0
+# Not pinned: YouTube changes often and an old yt-dlp stops playing music.
 yt-dlp[default]
 davey>=0.1.7,<0.2
-tzdata
-edge-tts>=7.2
+tzdata==2026.6
+edge-tts==7.4.3

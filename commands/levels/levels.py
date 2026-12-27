@@ -160,12 +160,6 @@ class Levels(commands.Cog):
             "warning",
         )
 
-    @levels.command(name="status", **meta("levels status"))
-    @commands.guild_only()
-    async def levels_status(self, ctx):
-        status = "enabled" if self.store.is_enabled(ctx.guild.id) else "disabled"
-        await reply(ctx, "Level System Status", f"The level system is **{status}**.")
-
     # ---- Role rewards
 
     @commands.hybrid_group(aliases=["levelrewards"], invoke_without_command=True, **meta("levelreward"))

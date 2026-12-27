@@ -1,6 +1,7 @@
 """Serves the Activity page and its API on this computer."""
 import os
 import secrets
+import time
 
 import aiohttp
 from aiohttp import web
@@ -12,13 +13,15 @@ from .game import Room
 
 WEB = ROOT / "web"
 PORT = 8080
+SESSION_LIFE = 12 * 3600
+ROOM_LIFE = 3600  # seconds without anyone in it
 
 
 class Activity(commands.Cog):
     def __init__(self, bot, secret):
         self.bot = bot
         self.secret = secret
-        self.sessions = {}  # token -> user
+        self.sessions = {}  # token -> user, with when they signed in
         self.rooms = {}  # activity instance id -> Room
         self.runner = None
 
@@ -40,6 +43,13 @@ class Activity(commands.Cog):
     async def cog_unload(self):
         if self.runner:
             await self.runner.cleanup()
+
+    def forget_old(self, now=None):
+        """Drop old sign-ins and empty rooms, so memory doesn't grow until a restart."""
+        now = now or time.monotonic()
+        self.sessions = {token: user for token, user in self.sessions.items() if now - user["since"] < SESSION_LIFE}
+        self.rooms = {key: room for key, room in self.rooms.items()
+                      if now - max(room.seen.values(), default=now) < ROOM_LIFE}
 
     async def page(self, request):
         return web.FileResponse(WEB / "index.html")
@@ -66,8 +76,10 @@ class Activity(commands.Cog):
                 if reply.status != 200:
                     raise web.HTTPUnauthorized()
                 user = await reply.json()
+        self.forget_old()
         session = secrets.token_urlsafe(24)
-        self.sessions[session] = {"id": user["id"], "name": user.get("global_name") or user["username"]}
+        self.sessions[session] = {"id": user["id"], "name": user.get("global_name") or user["username"],
+                                  "since": time.monotonic()}
         return web.json_response({"session": session})
 
     async def game(self, request):
@@ -75,6 +87,8 @@ class Activity(commands.Cog):
         user = self.sessions.get(body.get("session"))
         if not user:
             raise web.HTTPUnauthorized()
+        self.forget_old()
+        user = {"id": user["id"], "name": user["name"]}
         room = self.rooms.setdefault(str(body.get("room"))[:100], Room())
         room.touch(user["id"])
         action = body.get("action")

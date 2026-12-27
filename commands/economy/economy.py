@@ -18,7 +18,7 @@ from .games import check_bet
 from .inventory import open_inventory
 from .kitchen import MAX_BET, coins
 from .profile import open_profile
-from .shop import ShopView, offers, purchase
+from .shop import ShopView
 from .tabs import send_tabs
 from .store import EconomyError
 from .rules import RULES_VERSION, rules_embed
@@ -235,31 +235,6 @@ class Economy(EconomyCog):
         view = ShopView(self.bot, self.wallets, ctx.guild, ctx.author.id, category)
         view.message = await ctx.send(view=view)
 
-    @commands.hybrid_command(name="buy", aliases=["by"], **meta("buy"))
-    @commands.guild_only()
-    @app_commands.describe(item="Weapon or kitchen tool to buy")
-    async def buy(self, ctx, item: Literal["bow", "shotgun", "rifle", "pot", "stove", "chopsticks", "wok"]):
-        category = "kitchen" if item in kitchen.UPGRADES else "weapons"
-        if category == "weapons" and item in self.wallets.wallet(ctx.guild.id, ctx.author.id)["weapons"]:
-            await reply(ctx, "Already yours", f"Use `{self.bot.prefixes.get(ctx.guild)}arm {item}` to equip it.",
-                        "warning")
-            return
-        offer = offers(self.wallets.wallet(ctx.guild.id, ctx.author.id), category)[item]
-        name = offer.name
-        if offer.action == "buy" and not await confirm(
-                ctx, "Confirm purchase", f"Buy **{name}** for {coins(offer.price)}?"):
-            return
-        if offers(self.wallets.wallet(ctx.guild.id, ctx.author.id), category)[item] != offer:
-            await reply(ctx, "Noodles", "Your stall changed, so run the command again.", "warning")
-            return
-        try:
-            purchase(self.wallets, ctx.guild.id, ctx.author.id, category, item)
-        except EconomyError as error:
-            await reply(ctx, "Noodles", str(error), "warning")
-            return
-        balance = self.wallets.wallet(ctx.guild.id, ctx.author.id)["balance"]
-        await reply(ctx, "Bought", f"{name} is yours. You have {coins(balance)} left.", "success")
-
     @commands.hybrid_command(name="give", aliases=["gv"], **meta("give"))
     @commands.guild_only()
     @app_commands.describe(member="Who gets the noodles", amount="How many")
@@ -356,15 +331,13 @@ class Economy(EconomyCog):
         action = f"Gave {coins(amount)} to" if sign > 0 else f"Took up to {coins(amount)} from"
         await reply(ctx, "Noodles", f"{action} {member.mention}. Balance: {coins(balance)}.", "success")
 
-    @commands.hybrid_command(name="gift", hidden=True, **meta("gift"))
-    @app_commands.default_permissions(administrator=True)
+    @commands.command(name="gift", hidden=True, **meta("gift"))
     @commands.guild_only()
     @commands.is_owner()
     async def gift(self, ctx, member: discord.Member, amount: Amount):
         await self.change_balance(ctx, member, amount, 1)
 
-    @commands.hybrid_command(name="take", hidden=True, **meta("take"))
-    @app_commands.default_permissions(administrator=True)
+    @commands.command(name="take", hidden=True, **meta("take"))
     @commands.guild_only()
     @commands.is_owner()
     async def take(self, ctx, member: discord.Member, amount: Amount):

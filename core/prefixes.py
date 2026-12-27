@@ -1,5 +1,6 @@
 """Per-server command prefixes, saved to a JSON file."""
 import json
+import os
 
 from .config import DEFAULT_PREFIX, PREFIX_FILE
 
@@ -12,7 +13,13 @@ class PrefixStore:
     def _load(self):
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except FileNotFoundError:
+            return {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Keep the damaged file, so the next save can't wipe every server's prefix for good.
+            damaged = self.path.with_name(self.path.stem + ".corrupt.json")
+            os.replace(self.path, damaged)
+            print(f"{self.path.name} was unreadable and has been kept as {damaged.name}.")
             return {}
 
     def get(self, guild):
@@ -23,4 +30,7 @@ class PrefixStore:
 
     def set(self, guild, prefix):
         self._prefixes[str(guild.id)] = prefix
-        self.path.write_text(json.dumps(self._prefixes, indent=4), encoding="utf-8")
+        # Written beside it first, then swapped in: a crash can't leave half a file.
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        temporary.write_text(json.dumps(self._prefixes, indent=4), encoding="utf-8")
+        os.replace(temporary, self.path)

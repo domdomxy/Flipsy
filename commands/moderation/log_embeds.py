@@ -11,12 +11,12 @@ import discord
 NO_REASON = "No reason provided"
 RED, ORANGE, YELLOW, GREEN, BLUE, GREY = 0xE74C3C, 0xE67E22, 0xF1C40F, 0x2ECC71, 0x5865F2, 0x95A5A6
 COLORS = {
-    "ban": RED, "softban": RED, "unban": GREEN, "kick": ORANGE, "timeout": ORANGE,
+    "warn": YELLOW, "ban": RED, "softban": RED, "unban": GREEN, "kick": ORANGE, "timeout": ORANGE,
     "untimeout": GREEN, "mute": ORANGE, "unmute": GREEN, "role": BLUE, "restore": BLUE,
     "clear": GREY, "lock": YELLOW, "unlock": GREEN, "cooldown": GREY,
     "blacklist": RED, "unblacklist": GREEN, "antiraid": BLUE, "antispam": ORANGE, "lockdown": RED,
 }
-WITH_REASON = frozenset({"ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
+WITH_REASON = frozenset({"warn", "ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
                          "blacklist"})
 LABELLED = re.compile(r"\*\*(.+?):\*\* (.+)")
 

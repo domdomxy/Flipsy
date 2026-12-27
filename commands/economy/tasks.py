@@ -13,7 +13,7 @@ from ..catalog import meta
 from . import pictures, ranks, task_card
 from .base import EconomyCog
 from .kitchen import coins
-from .task_store import PERIODS, TaskStore, resets_at
+from .task_store import BONUS, PERIODS, TaskStore, resets_at
 
 
 class TasksView(discord.ui.LayoutView):
@@ -59,7 +59,7 @@ class TasksView(discord.ui.LayoutView):
             rows.append(discord.ui.ActionRow(menu))
 
         header = (f"### \U0001F4CB {self.user.mention}'s {self.period.title()} Checklist\n"
-                  "Finish tasks to earn coins and XP.\n"
+                  f"Finish the whole list for a bonus of {coins(BONUS[self.period][0])} and {BONUS[self.period][1]} XP.\n"
                   f"Balance: {coins(wallet['balance'])}")
         footer = f"\u23F0 {self.period.title()} checklist resets <t:{resets_at(self.period)}:R>\n-# Each task can be rerolled once."
         if notice:
@@ -106,9 +106,13 @@ class TasksView(discord.ui.LayoutView):
             return
         wallets = self.cog.wallets
         before = ranks.level_of(wallets.wallet(self.guild.id, self.user.id)["xp"])
-        wallets.grant_task_reward(self.guild.id, self.user.id, reward, xp)
+        bonus, bonus_xp, completed = self.cog.tasks.claim_bonus(self.user.id)
+        wallets.grant_task_reward(self.guild.id, self.user.id, reward + bonus, xp + bonus_xp)
         after = ranks.level_of(wallets.wallet(self.guild.id, self.user.id)["xp"])
         notice = f"Claimed **{count}** task(s): {coins(reward)} and **{xp} XP**."
+        if completed:
+            notice += (f"\n\U0001F389 {' and '.join(completed).capitalize()} list complete! "
+                       f"Bonus: {coins(bonus)} and **{bonus_xp} XP**.")
         if after > before:
             notice += f" You reached **economy level {after}**."
         await self.update(interaction, notice)
