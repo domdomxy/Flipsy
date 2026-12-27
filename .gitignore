@@ -2,31 +2,11 @@
 .venv/
 __pycache__/
 *.pyc
-# Boomer XP and ranking database
-levels.db
-levels.db-shm
-levels.db-wal
-# Boomer moderation database
-moderation.db
-# Tags and triggers
-tags.db
-# Member time zones
-timezones.db
-# Text-to-speech settings
-tts.db
-# Temporary voice channels
-voice_rooms.db
-# Support tickets
-tickets.db
-# Blacklisted users and servers
-blacklist.db
-giveaways.db
-# Noodle economy
-economy.db
-
 # Databases hold user data
 *.db
 *.db-wal
 *.db-shm
+# Per-server command prefixes
+prefixes.json
 # Downloaded background pictures
 assets/

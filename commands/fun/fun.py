@@ -10,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.config import ROOT
-from core.ui import bot_name, make_embed, reply
+from core.ui import make_embed, reply
 
 from ..catalog import meta
 
@@ -336,11 +336,7 @@ class Fun(commands.Cog):
         count = self.store.bump(ctx.author.id, member.id, key)
         verb = ACTION_VERBS[key]
         unit = "time" if count == 1 else "times"
-        name = bot_name(ctx.bot, ctx.guild)
-        embed.set_author(
-            name=f"{name} • {verb} each other {count:,} {unit}",
-            icon_url=embed.author.icon_url,
-        )
+        embed.set_footer(text=f"{verb[:1].upper()}{verb[1:]} each other {count:,} {unit}")
 
     async def _send_action(self, ctx, member: discord.Member, key: str):
         _, _, templates, self_line = ACTIONS[key]

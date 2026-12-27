@@ -30,7 +30,6 @@ SCHEMA = """
 """
 
 
-PERIODS = ("weekly", "monthly", "overall")
 
 
 def period_start(period, today=None):

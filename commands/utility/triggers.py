@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.ui import make_embed, reply
+from core.ui import reply
 
 from ..catalog import meta
 from .tags import NO_PINGS, clean_name, tag_message

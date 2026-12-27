@@ -76,5 +76,6 @@ class GameTests(unittest.TestCase):
             self.assertEqual(wallets.arm(1, 2, "slingshot"), 0)
             self.assertEqual(wallets.arm(1, 2, "bow"), 0)
             self.assertEqual(wallets.start_hunt(1, 2, 1000), ("bow", 9))
+            wallets.end_hunt(1, 2, 2000)  # the cooldown counts from the end
             with self.assertRaises(EconomyError):
-                wallets.start_hunt(1, 2, 1001)
+                wallets.start_hunt(1, 2, 2001)

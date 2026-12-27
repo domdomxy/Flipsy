@@ -10,7 +10,6 @@ from core.ui import COLORS, make_embed, reply
 
 from ..catalog import meta
 from . import kitchen, kitchen_art, ranks
-from .kitchen import coins
 from .base import EconomyCog
 from .confirm import confirm
 from .games import check_bet
@@ -73,8 +72,6 @@ def cook_embed(ctx, result):
         notes.append(f"Daily goal done: {coins(result['goal'])} extra")
     embed = make_embed(ctx, result["dish"], "\n".join(notes), "brand")
     embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
-    embed.remove_footer()
-    embed.timestamp = None
     embed.add_field(name="Earned", value=coins(result["pay"]))
     embed.add_field(name="Balance", value=coins(result["balance"]))
     return embed
@@ -144,7 +141,7 @@ def balance_embed(member, wallet, place, prefix, now):
     """Coins first, three facts under them; the rest belongs to the profile."""
     embed = discord.Embed(description=f"## {coins(wallet['balance'])}", color=COLORS["brand"])
     embed.set_author(name=f"{member.display_name}'s balance", icon_url=member.display_avatar.url)
-    ready = wallet["daily_at"] + kitchen.DAILY_WAIT
+    ready = kitchen.daily_ready(wallet["daily_at"])
     streak = wallet["streak"]
     embed.add_field(name="Global rank", value=f"#{place:,}" if place else "Unranked")
     embed.add_field(name="Daily streak", value=f"{streak} day{'' if streak == 1 else 's'}")
@@ -176,7 +173,7 @@ class Economy(EconomyCog):
                     f"**Streak:** {streak} day(s), weekly bonus in {to_bonus}\n"
                     f"**Balance:** {coins(balance)}", "brand")
         self.record_task(ctx, "daily")
-        await self.schedule_reminder(ctx, "daily", now + kitchen.DAILY_WAIT)
+        await self.schedule_reminder(ctx, "daily", kitchen.daily_ready(now))
 
     @commands.hybrid_command(name="cook", **meta("cook"))
     @commands.guild_only()
@@ -315,8 +312,6 @@ class Economy(EconomyCog):
             ready = now + kitchen.deliver_wait(place)
             embed = make_embed(ctx, place, "Order dropped off.", "brand")
             embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
-            embed.remove_footer()
-            embed.timestamp = None
             embed.add_field(name="Earned", value=coins(pay))
             embed.add_field(name="Balance", value=coins(balance))
             embed.add_field(name="Next order", value=f"<t:{int(ready) + 1}:R>")

@@ -24,7 +24,7 @@ def guide(prefix):
     weapons = ", ".join(f"{name} {uses}" for name, uses in games.DURABILITY.items())
     return (
         ("Start here",
-         f"{command('daily')} claims free noodles every {kitchen.DAILY_WAIT // 3600} hours. "
+         f"{command('daily')} claims free noodles once a day and resets at midnight. "
          f"Keep your streak for bigger rewards.\n{command('profile')} shows your progress."),
         ("Earn",
          f"{command('cook')} cooks a dish every {kitchen.COOK_WAIT} seconds; "

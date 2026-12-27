@@ -9,7 +9,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core.config import ECONOMY_DATABASE
-from core.ui import make_embed, reply
+from core.ui import reply
 
 from ..catalog import meta
 

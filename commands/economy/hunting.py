@@ -26,7 +26,7 @@ class HuntView(discord.ui.View):
         areas = unlocked_areas(econ_level)
         if len(areas) > 1:
             select = discord.ui.Select(
-                row=3,
+                row=0,
                 placeholder="Choose hunting area...",
                 options=[
                     discord.SelectOption(
@@ -64,7 +64,6 @@ class HuntView(discord.ui.View):
             text += f"\nYou earned {coins(hunt.pay)}."
         embed = make_embed(self.ctx, hunt.area, text, "brand")
         embed.set_author(name=self.ctx.author.display_name, icon_url=self.ctx.author.display_avatar.url)
-        embed.timestamp = None
         embed.set_image(url="attachment://hunt.png")
 
         # Shots are drawn on the picture, so only what it can't show goes underneath.
@@ -91,7 +90,12 @@ class HuntView(discord.ui.View):
 
     def finish(self):
         self.stop()
+        self.ended = time.time()
+        self.cog.wallets.end_hunt(self.ctx.guild.id, self.ctx.author.id, self.ended)
         self.cog.hunting.discard(self.ctx.author.id)
+
+    async def remind(self):
+        await self.cog.schedule_reminder(self.ctx, "hunt", self.ended + HUNT_WAIT, message=self.message)
 
     async def act(self, interaction, action, *args):
         if self.is_finished():
@@ -110,6 +114,8 @@ class HuntView(discord.ui.View):
             await interaction.followup.send(self.broken_notice())
         if before is not None:  # after answering, which Discord wants within 3 seconds
             await self.cog.announce_level(self.ctx, before)
+        if self.hunt.state != "playing":
+            await self.remind()
 
     async def on_timeout(self):
         self.finish()
@@ -120,33 +126,34 @@ class HuntView(discord.ui.View):
                     await self.message.reply(self.broken_notice())
             except discord.HTTPException:
                 pass
+        await self.remind()
 
-    # Laid out like a controller: up on the first row, left / shoot / right, then down.
-    @discord.ui.button(label="\u200b", disabled=True, row=0)
+    # Laid out like a controller: up, then left / shoot / right, then down.
+    @discord.ui.button(label="\u200b", disabled=True, row=1)
     async def pad_left(self, interaction, button):
         pass
 
-    @discord.ui.button(label="Up", row=0)
+    @discord.ui.button(label="Up", row=1)
     async def up(self, interaction, button):
         await self.act(interaction, self.hunt.move, 0, -1)
 
-    @discord.ui.button(label="Left", row=1)
+    @discord.ui.button(label="Left", row=2)
     async def left(self, interaction, button):
         await self.act(interaction, self.hunt.move, -1, 0)
 
-    @discord.ui.button(label="Shoot", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="Shoot", style=discord.ButtonStyle.danger, row=2)
     async def fire(self, interaction, button):
         await self.act(interaction, self.hunt.shoot)
 
-    @discord.ui.button(label="Right", row=1)
+    @discord.ui.button(label="Right", row=2)
     async def right(self, interaction, button):
         await self.act(interaction, self.hunt.move, 1, 0)
 
-    @discord.ui.button(label="\u200b", disabled=True, row=2)
+    @discord.ui.button(label="\u200b", disabled=True, row=3)
     async def pad_bottom(self, interaction, button):
         pass
 
-    @discord.ui.button(label="Down", row=2)
+    @discord.ui.button(label="Down", row=3)
     async def down(self, interaction, button):
         await self.act(interaction, self.hunt.move, 0, 1)
 
@@ -163,8 +170,7 @@ class Hunting(EconomyCog):
         if key in self.hunting:
             await reply(ctx, "Hunt", "Finish your current hunt first.", "warning")
             return
-        now = time.time()
-        result = await self.attempt(ctx, self.wallets.start_hunt, ctx.author.id, now)
+        result = await self.attempt(ctx, self.wallets.start_hunt, ctx.author.id, time.time())
         if result is None:
             return
         weapon, left = result
@@ -179,7 +185,6 @@ class Hunting(EconomyCog):
             self.hunting.discard(key)
             raise
         self.record_task(ctx, "hunt")
-        await self.schedule_reminder(ctx, "hunt", now + HUNT_WAIT, message=view.message)
 
     @commands.hybrid_command(name="armory", aliases=["weapons"], **meta("armory"))
     @commands.guild_only()

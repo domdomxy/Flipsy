@@ -89,7 +89,7 @@ class Wallets:
 
     def daily(self, guild_id, user_id, now):
         def action(db, wallet):
-            ready = wallet["daily_at"] + kitchen.DAILY_WAIT
+            ready = kitchen.daily_ready(wallet["daily_at"])
             if now < ready:
                 raise EconomyError(f"Your daily bowl is ready <t:{int(ready) + 1}:R>.", until=ready)
             wallet["streak"], reward = kitchen.daily_reward(wallet["daily_at"], wallet["streak"], now)
@@ -175,7 +175,6 @@ class Wallets:
             ready = wallet["hunted_at"] + games.HUNT_WAIT
             if now < ready:
                 raise EconomyError(f"The woods are quiet. Hunt again <t:{int(ready) + 1}:R>.", until=ready)
-            wallet["hunted_at"] = now
             weapon = wallet["weapon"]
             if weapon not in games.DURABILITY:
                 return weapon, None
@@ -188,6 +187,12 @@ class Wallets:
                 wallet["weapon"] = "slingshot"
             return weapon, left
         return self._change(guild_id, user_id, action)
+
+    def end_hunt(self, guild_id, user_id, now):
+        """The hunting cooldown counts from here."""
+        def action(db, wallet):
+            wallet["hunted_at"] = now
+        self._change(guild_id, user_id, action)
 
     def trophy(self, guild_id, user_id, animal, pay):
         def action(db, wallet):

@@ -87,7 +87,7 @@ def hunting_page(new_page, wallet):
 def cooldowns_page(embed, wallet):
     now = time.time()
     waits = (
-        ("Daily", wallet["daily_at"] + kitchen.DAILY_WAIT),
+        ("Daily", kitchen.daily_ready(wallet["daily_at"])),
         ("Deliver", wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"))),
         ("Cook", wallet["cooked_at"] + kitchen.cook_wait(wallet["upgrades"])),
         ("Hunt", wallet["hunted_at"] + HUNT_WAIT),
@@ -109,8 +109,6 @@ async def open_profile(ctx, wallets, member, tab="overview"):
             # The member goes in the author line, so titles only need to name the page.
             embed = make_embed(ctx, title, None, "brand")
             embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
-            embed.remove_footer()
-            embed.timestamp = None
             return embed
 
         if key == "kitchen":

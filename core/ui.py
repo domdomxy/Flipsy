@@ -1,6 +1,4 @@
 """Consistent embeds for every message."""
-import datetime
-
 import discord
 
 COLORS = {
@@ -20,18 +18,12 @@ def bot_name(bot, guild=None):
 
 
 def build_embed(bot, guild, title, description, kind="info"):
-    """Build a branded embed. Use this when there is no command context."""
-    embed = discord.Embed(
-        title=title,
-        description=description,
-        color=COLORS[kind],
-        timestamp=datetime.datetime.now(datetime.timezone.utc),
-    )
-    if bot.user:
-        avatar = guild.me.display_avatar if guild else bot.user.display_avatar
-        embed.set_author(name=bot_name(bot, guild), icon_url=avatar.url)
-    embed.set_footer(text=f"{guild.name if guild else 'Direct Message'} • {bot_name(bot, guild)}")
-    return embed
+    """The one look for the bot's embeds. Use this when there is no command context.
+
+    No author, footer or timestamp: Discord already shows who sent a message and when.
+    Add them only where they tell the reader something.
+    """
+    return discord.Embed(title=title, description=description, color=COLORS[kind])
 
 
 def make_embed(ctx, title, description, kind="info"):

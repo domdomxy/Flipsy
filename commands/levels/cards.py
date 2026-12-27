@@ -15,7 +15,7 @@ from commands.economy import ranks as econ_ranks
 from commands.economy.cosmetics import BACKGROUNDS, FRAMES
 
 from . import frames
-from .progression import calculate_level, progress_for
+from .progression import calculate_level
 
 WIDTH = 600
 DRAW_SCALE = 3

@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.ui import bot_name, make_embed, reply
+from core.ui import make_embed, reply
 
 from ..catalog import CATEGORIES, meta
 
@@ -49,7 +49,7 @@ class Help(commands.Cog):
 
     async def send_overview(self, ctx, categories, prefix):
         embed = make_embed(
-            ctx, f"{bot_name(ctx.bot, ctx.guild)} | Command Guide",
+            ctx, "Command guide",
             f"Your current prefix is `{prefix}`. Every command also works with `/`.\n"
             f"Use `{prefix}help <category>` or `{prefix}help <command>` for more.",
             "brand",
@@ -103,7 +103,7 @@ class Help(commands.Cog):
                 embed.add_field(name="Subcommands", value="\n".join(sub_lines), inline=False)
 
         embed.add_field(name="Examples", value=examples or f"`{prefix}{command.qualified_name}`", inline=False)
-        embed.set_footer(text=f"{bot_name(ctx.bot, ctx.guild)} Help • <required> [optional]")
+        embed.set_footer(text="<required> [optional]")
         await ctx.send(embed=embed)
 
     @commands.hybrid_command(name="help", aliases=["commands", "h"], **meta("help"))

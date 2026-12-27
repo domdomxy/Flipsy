@@ -10,7 +10,8 @@ def apply_footer(embed, values, fill=str):
     if text.lower() == "none":
         embed.remove_footer()
     elif text or icon:
-        embed.set_footer(text=fill(text)[:2048] if text else embed.footer.text, icon_url=icon or None)
+        # Discord only draws a footer icon beside some text.
+        embed.set_footer(text=fill(text)[:2048] if text else "\u200b", icon_url=icon or None)
 
 
 def footer_default(values):
