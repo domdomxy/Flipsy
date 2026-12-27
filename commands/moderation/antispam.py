@@ -1,5 +1,6 @@
 """Anti-spam: delete floods, repeats and mass mentions, and time out the sender."""
 import datetime
+import logging
 import time
 from collections import defaultdict, deque
 from typing import Optional
@@ -15,6 +16,8 @@ from core.ui import reply
 from ..catalog import meta
 from .log_embeds import spam_log
 from .logs import announce, post_log
+
+logger = logging.getLogger(__name__)
 
 REPEATS = 4            # the same message this many times...
 REPEAT_WINDOW = 30     # ...within this many seconds
@@ -71,7 +74,7 @@ async def delete(messages):
         try:
             await channel.delete_messages(batch[-100:])
         except discord.HTTPException as error:
-            print(f"Anti-spam could not delete messages in {channel.id}: {error}")
+            logger.warning(f"Anti-spam could not delete messages in {channel.id}: {error}")
 
 
 class AntiSpam(commands.Cog):
@@ -113,7 +116,7 @@ class AntiSpam(commands.Cog):
             await member.timeout(datetime.timedelta(seconds=seconds), reason=f"Anti-spam: {reason}")
             timed_out = True
         except discord.HTTPException as error:
-            print(f"Anti-spam could not time out {member.id}: {error}")
+            logger.warning(f"Anti-spam could not time out {member.id}: {error}")
             timed_out = False
         await delete(messages)
         try:
@@ -121,7 +124,7 @@ class AntiSpam(commands.Cog):
                 f"{member.mention}, please don't spam. Reason: {reason.lower()}.", delete_after=8,
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[member]))
         except discord.HTTPException as error:
-            print(f"Anti-spam could not post a warning: {error}")
+            logger.warning(f"Anti-spam could not post a warning: {error}")
         await self.log(message, member, reason, len(messages), seconds if timed_out else None)
 
     async def log(self, message, member, reason, count, seconds):

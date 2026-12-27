@@ -1,4 +1,5 @@
 """Triggers: react or reply when a message contains a phrase."""
+import logging
 import re
 import time
 
@@ -11,6 +12,8 @@ from core.ui import reply
 from ..catalog import meta
 from .tags import NO_PINGS, clean_name, tag_message
 from .tags_store import TagStore
+
+logger = logging.getLogger(__name__)
 
 MAX_TRIGGERS = 100
 MAX_REACTIONS = 3  # per message
@@ -286,7 +289,7 @@ class Triggers(commands.Cog):
             try:
                 await message.add_reaction(emoji)
             except discord.HTTPException as error:
-                print(f"Trigger reaction failed: {error}")
+                logger.warning(f"Trigger reaction failed: {error}")
 
         response = next((row for row in matches if row[1] == "respond"), None)
         now = time.monotonic()
@@ -304,7 +307,7 @@ class Triggers(commands.Cog):
         try:
             await message.reply(mention_author=False, **answer)
         except discord.HTTPException as error:
-            print(f"Trigger reply failed: {error}")
+            logger.warning(f"Trigger reply failed: {error}")
 
     async def add(self, ctx, phrase, action, kind, value):
         phrase = normalize(phrase)

@@ -1,5 +1,6 @@
 """One speech queue per server, played in a voice channel."""
 import asyncio
+import logging
 import os
 import tempfile
 from collections import deque
@@ -8,6 +9,8 @@ from dataclasses import dataclass
 import discord
 
 from .speech import synthesize
+
+logger = logging.getLogger(__name__)
 
 MAX_QUEUE = 15
 
@@ -52,7 +55,7 @@ class Session:
                 try:
                     await self.speak(self.queue.popleft())
                 except Exception as error:  # one bad line must not end the session
-                    print(f"Text to speech failed: {type(error).__name__}: {error}")
+                    logger.warning(f"Text to speech failed: {type(error).__name__}: {error}")
         finally:
             await self.close()
 
@@ -67,7 +70,7 @@ class Session:
 
             def finished(error):  # runs in the audio thread
                 if error:
-                    print(f"Audio error: {error}")
+                    logger.warning(f"Audio error: {error}")
                 loop.call_soon_threadsafe(done.set)
 
             source = discord.FFmpegPCMAudio(path)
@@ -78,7 +81,7 @@ class Session:
             try:
                 os.remove(path)
             except OSError as error:
-                print(f"Could not delete {path}: {error}")
+                logger.warning(f"Could not delete {path}: {error}")
 
     async def close(self):
         if self.on_close is None:  # already closed

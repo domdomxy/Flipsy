@@ -1,9 +1,12 @@
 """The "Open a ticket" panel: its text and look, and the editor staff use to change them."""
+import logging
 import discord
 
 from core.ui import build_embed
 
 from .footer import FOOTER_HINT_LIMIT, apply_footer, footer_default, read_footer
+
+logger = logging.getLogger(__name__)
 
 DEFAULTS = {
     "title": "Need help?",
@@ -74,7 +77,7 @@ async def refresh_panel(service, guild):
         service.store.save_panel_location(guild.id, None, None)
         return False
     except discord.HTTPException as error:
-        print(f"Could not update the ticket panel in {channel.id}: {error}")
+        logger.warning(f"Could not update the ticket panel in {channel.id}: {error}")
         return False
     return True
 

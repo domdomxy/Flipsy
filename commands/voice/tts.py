@@ -1,5 +1,6 @@
 """Text to speech: speak a message, read a channel aloud, and change the settings."""
 import asyncio
+import logging
 import shutil
 from collections import defaultdict
 from typing import Union
@@ -15,6 +16,8 @@ from ..catalog import meta
 from .session import Line, Session
 from .speech import clean, voice_names
 from .storage import SpeechStore
+
+logger = logging.getLogger(__name__)
 
 COOLDOWN = 3  # seconds between "say" commands
 
@@ -79,7 +82,7 @@ class TextToSpeech(commands.Cog, name="TTS"):
             try:
                 return await self.connect(channel)
             except (discord.ClientException, asyncio.TimeoutError, RuntimeError) as error:
-                print(f"Automatic voice join failed: {error}")
+                logger.warning(f"Automatic voice join failed: {error}")
                 return None
 
     async def join_set_channel(self, guild):
@@ -117,7 +120,7 @@ class TextToSpeech(commands.Cog, name="TTS"):
                 try:
                     return await self.connect(channel)
                 except (discord.ClientException, asyncio.TimeoutError, RuntimeError) as error:
-                    print(f"Voice connection failed: {error}")
+                    logger.warning(f"Voice connection failed: {error}")
                     problem = ("Couldn't join", "I couldn't connect to the voice channel.")
 
         await reply(ctx, *problem, "warning")

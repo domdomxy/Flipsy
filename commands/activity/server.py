@@ -1,4 +1,5 @@
 """Serves the Activity page and its API on this computer."""
+import logging
 import os
 import secrets
 import time
@@ -10,6 +11,8 @@ from discord.ext import commands
 from core.config import ROOT
 
 from .game import Room
+
+logger = logging.getLogger(__name__)
 
 WEB = ROOT / "web"
 PORT = 8080
@@ -36,9 +39,9 @@ class Activity(commands.Cog):
         await self.runner.setup()
         try:
             await web.TCPSite(self.runner, "127.0.0.1", PORT).start()
-            print(f"Activity server on http://127.0.0.1:{PORT}")
+            logger.info(f"Activity server on http://127.0.0.1:{PORT}")
         except OSError as error:
-            print(f"Activity server could not start: {error}")
+            logger.warning(f"Activity server could not start: {error}")
 
     async def cog_unload(self):
         if self.runner:
@@ -68,7 +71,7 @@ class Activity(commands.Cog):
         async with aiohttp.ClientSession() as http:
             async with http.post("https://discord.com/api/oauth2/token", data=form) as reply:
                 if reply.status != 200:
-                    print(f"Activity sign-in failed: {reply.status} {await reply.text()}")
+                    logger.warning(f"Activity sign-in failed: {reply.status} {await reply.text()}")
                     raise web.HTTPUnauthorized()
                 access = (await reply.json())["access_token"]
             headers = {"Authorization": f"Bearer {access}"}
@@ -104,6 +107,6 @@ class Activity(commands.Cog):
 async def setup(bot):
     secret = os.getenv("DISCORD_CLIENT_SECRET")
     if not secret:
-        print("Activity is off: add DISCORD_CLIENT_SECRET to .env to turn it on.")
+        logger.info("Activity is off: add DISCORD_CLIENT_SECRET to .env to turn it on.")
         return
     await bot.add_cog(Activity(bot, secret))

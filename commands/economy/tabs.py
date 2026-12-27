@@ -43,7 +43,8 @@ class TabView(discord.ui.LayoutView):
         self.page = max(0, min(self.page, len(pages) - 1))
         embed = pages[self.page]
         if len(pages) > 1:
-            embed.set_footer(text=f"Page {self.page + 1} of {len(pages)}")
+            footer = (f"Page {self.page + 1} of {len(pages)}", embed.footer.text)
+            embed.set_footer(text=" · ".join(part for part in footer if part))
 
         if len(self.tabs) > 3:  # that many buttons wrap badly on phones
             tabs = [self._menu()]

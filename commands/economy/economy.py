@@ -10,15 +10,18 @@ from core.amounts import Amount
 from core.box import box, container, disable
 from core.ui import COLORS, make_embed, reply
 
+from .icons import named
 from ..catalog import meta
 from . import kitchen, kitchen_art, ranks
 from .base import EconomyCog
 from .confirm import confirm
 from .games import check_bet
 from .inventory import open_inventory
+from .item_ids import CODES
+from .item_info import WHERE, animal_card, card as item_card, find, find_animal
 from .kitchen import MAX_BET, coins
 from .profile import open_profile
-from .shop import ShopView
+from .shop import ShopView, offers, purchase
 from .tabs import send_tabs
 from .store import EconomyError
 from .rules import RULES_VERSION, rules_embed
@@ -53,7 +56,7 @@ class LocationSelectView(discord.ui.LayoutView):
         chosen = interaction.data["values"][0]
         if chosen in self.locked:
             await interaction.response.send_message(
-                f"**{chosen}** unlocks at economy level {self.locked[chosen]}.", ephemeral=True)
+                f"**{chosen}** needs level {self.locked[chosen]}.", ephemeral=True)
             return
         self.wallets.set_choice(interaction.guild.id, self.owner_id, self.field, chosen)
         for opt in self.select.options:
@@ -68,9 +71,11 @@ def cook_embed(ctx, result):
     if result["new"]:
         notes.append(f"New in your recipe book ({result['found']}/{len(kitchen.DISHES)}): "
                      f"{coins(result['bonus'])} extra")
+    for name, level in result.get("broken", ()):
+        notes.append(f"Your {name.lower()} broke" + (f" and is now level {level}." if level else "."))
     if result["goal"]:
         notes.append(f"Daily goal done: {coins(result['goal'])} extra")
-    embed = make_embed(ctx, result["dish"], "\n".join(notes), "brand")
+    embed = make_embed(ctx, named(result["dish"]), "\n".join(notes), "brand")
     embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
     embed.add_field(name="Earned", value=coins(result["pay"]))
     embed.add_field(name="Balance", value=coins(result["balance"]))
@@ -191,7 +196,7 @@ class Economy(EconomyCog):
             detail = f"{mult}x pay"
             if level < required:
                 locked[name] = required
-                detail += f", unlocks at level {required}"
+                detail += f", level {required}"
             choices.append((name, detail))
         embed = cook_embed(ctx, result)
         embed.set_image(url="attachment://kitchen.png")
@@ -234,6 +239,83 @@ class Economy(EconomyCog):
     async def shop(self, ctx, category: Literal["weapons", "kitchen", "backgrounds", "boards", "frames"] = "weapons"):
         view = ShopView(self.bot, self.wallets, ctx.guild, ctx.author.id, category)
         view.message = await ctx.send(view=view)
+
+    @commands.hybrid_command(name="use", aliases=["equip", "eq"], **meta("use"))
+    @commands.guild_only()
+    @app_commands.describe(item="An item's ID or name")
+    async def use(self, ctx, *, item: str):
+        found = await self.one_item(ctx, "Equip", item)
+        if found is None:
+            return
+        category, key, offer = found
+        prefix = self.bot.prefixes.get(ctx.guild)
+        if category == "kitchen":
+            await reply(ctx, "Equip", f"{offer.name} works as soon as you own it, there's nothing to equip.", "info")
+        elif offer.status.startswith("Equipped"):
+            await reply(ctx, "Equip", f"{offer.name} is already equipped.", "info")
+        elif offer.action != "equip":  # equipping never spends noodles
+            await reply(ctx, "Not yours yet", f"Buy it first: `{prefix}buy {CODES[category, key]}`", "warning")
+        else:
+            purchase(self.wallets, ctx.guild.id, ctx.author.id, category, key)
+            await self.show_item(ctx, category, key, "Equipped")
+
+    async def one_item(self, ctx, title, text):
+        """(category, key, offer) for an ID or name, or None after saying what's wrong."""
+        matches = find(text)
+        if not matches:
+            prefix = self.bot.prefixes.get(ctx.guild)
+            await reply(ctx, title, f"I don't know that item. Names and IDs are in `{prefix}shop`.", "warning")
+            return None
+        if len(matches) > 1:
+            choices = " or ".join(f"`{CODES[match]}` ({WHERE[match[0]].lower()})" for match in matches)
+            await reply(ctx, title, f"That name is sold twice. Use {choices}.", "warning")
+            return None
+        category, key = matches[0]
+        return category, key, offers(self.wallets.wallet(ctx.guild.id, ctx.author.id), category)[key]
+
+    async def show_item(self, ctx, category, key, notice=None):
+        wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
+        embed = item_card(ctx, wallet, offers(wallet, category)[key], category)
+        if notice:
+            embed.title = f"{notice}: {embed.title}"
+        await ctx.send(embed=embed)
+
+    @commands.hybrid_command(name="item", aliases=["it"], **meta("item"))
+    @commands.guild_only()
+    @app_commands.describe(item="An item's ID or name")
+    async def item(self, ctx, *, item: str):
+        animal = find_animal(item)
+        if animal:
+            wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
+            await ctx.send(embed=animal_card(ctx, wallet, animal))
+            return
+        found = await self.one_item(ctx, "Item", item)
+        if found:
+            await self.show_item(ctx, found[0], found[1])
+
+    @commands.hybrid_command(name="buy", aliases=["by"], **meta("buy"))
+    @commands.guild_only()
+    @app_commands.describe(item="An item's ID or name")
+    async def buy(self, ctx, *, item: str):
+        found = await self.one_item(ctx, "Buy", item)
+        if found is None:
+            return
+        category, key, offer = found
+        if offer.action != "buy":
+            await reply(ctx, "Buy", f"{offer.name}: {offer.status}.", "info")
+            return
+        if not await confirm(ctx, "Confirm purchase", f"Buy **{offer.name}** for {coins(offer.price)}?"):
+            return
+        # Things may have changed while the question was open.
+        if offers(self.wallets.wallet(ctx.guild.id, ctx.author.id), category)[key] != offer:
+            await reply(ctx, "Buy", "That item changed while you were deciding. Try again.", "warning")
+            return
+        try:
+            purchase(self.wallets, ctx.guild.id, ctx.author.id, category, key)
+        except EconomyError as error:
+            await reply(ctx, "Buy", str(error), "warning")
+            return
+        await self.show_item(ctx, category, key, "Bought")
 
     @commands.hybrid_command(name="give", aliases=["gv"], **meta("give"))
     @commands.guild_only()

@@ -1,5 +1,6 @@
 """Bot owner only: browse the bot's servers, then leave or blacklist any of them."""
 import asyncio
+import logging
 import math
 
 import discord
@@ -12,6 +13,8 @@ from ..catalog import meta
 from ..general.welcome import welcome_channel
 from ..moderation.logs import post_bot_ban
 from .blacklist_notice import notify_server
+
+logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 10
 
@@ -29,7 +32,7 @@ async def send_farewell(bot, guild):
     try:
         await channel.send(embed=embed)
     except discord.HTTPException as error:
-        print(f"Could not send the farewell message in {guild.id}: {error}")
+        logger.warning(f"Could not send the farewell message in {guild.id}: {error}")
 
 
 async def server_invite(guild):
@@ -287,7 +290,7 @@ class ServersView(discord.ui.View):
         try:
             await guild.leave()
         except discord.HTTPException as error:
-            print(f"Could not leave server {guild.id}: {error}")
+            logger.warning(f"Could not leave server {guild.id}: {error}")
             notice = f"I couldn't leave **{name}**."
         else:
             # The cached list can lag behind, so wait for Discord to confirm the removal.

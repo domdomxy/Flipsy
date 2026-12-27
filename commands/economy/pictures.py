@@ -1,5 +1,6 @@
 """Picture backgrounds: public-domain images from Wikimedia Commons, downloaded once."""
 import asyncio
+import logging
 import time
 from io import BytesIO
 from urllib.parse import quote
@@ -8,6 +9,8 @@ import aiohttp
 from PIL import Image
 
 from core.config import ROOT
+
+logger = logging.getLogger(__name__)
 
 FOLDER = ROOT / "assets" / "backgrounds"
 AGENT = {"User-Agent": "FlipsyBot/1.0 (https://github.com/domdomxy/Flipsy)"}  # Wikimedia requires one
@@ -67,4 +70,4 @@ async def ensure(*keys):
                 await asyncio.to_thread(_save, data, path(key))
             except Exception as error:
                 _failed[key] = time.monotonic()
-                print(f"Could not download the background {key}: {type(error).__name__}: {error}")
+                logger.warning(f"Could not download the background {key}: {type(error).__name__}: {error}")

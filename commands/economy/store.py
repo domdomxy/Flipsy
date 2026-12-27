@@ -62,7 +62,7 @@ class Wallets:
         row = db.execute("SELECT balance, data FROM wallets WHERE guild_id = ? AND user_id = ?",
                          (guild_id, user_id)).fetchone()
         wallet = {"balance": 0, "daily_at": 0, "streak": 0, "cooked_at": 0, "delivered_at": 0, "goal_day": 0, "goal_count": 0, "weapon": "slingshot",
-                  "weapons": ["slingshot"], "trophies": {}, "hunted_at": 0, "uses": {}, "dishes": [], "upgrades": {}, "xp": 0,
+                  "weapons": ["slingshot"], "trophies": {}, "hunted_at": 0, "uses": {}, "tool_uses": {}, "dishes": [], "upgrades": {}, "xp": 0,
                   "hunt_area": None, "kitchen": None, "deliver_place": None,
                   "backgrounds": ["default"], "background": "default", "frames": ["none"], "frame": "none",
                   "boards": ["default"], "board": "default"}
@@ -123,10 +123,12 @@ class Wallets:
             wallet["balance"] += pay + bonus
             xp_mult = 1 + 0.2 * wallet["upgrades"].get("wok", 0)
             ranks.gain(wallet, ranks.COOK_XP, multiplier=xp_mult)
+            next_at = now + kitchen.cook_wait(wallet["upgrades"])
+            broken = kitchen.wear(wallet, kitchen.COOKING_TOOLS)
             return dict(dish=dish, rarity=rarity, pay=pay, bonus=bonus, new=new,
                         found=len(wallet["dishes"]), goal=goal, balance=wallet["balance"],
                         kitchen=kitchen.kitchen_for(econ_level, chosen_kitchen)[0],
-                        next=now + kitchen.cook_wait(wallet["upgrades"]))
+                        next=next_at, broken=broken)
         return self._change(guild_id, user_id, action)
 
     def deliver(self, guild_id, user_id, now, rng=random):
@@ -136,9 +138,11 @@ class Wallets:
                 raise EconomyError(f"Your scooter needs a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
             econ_level = ranks.level_of(wallet["xp"])
             place, pay = kitchen.deliver_place(econ_level, rng, chosen=wallet.get("deliver_place"))
+            pay = round(pay * (1 + 0.10 * wallet["upgrades"].get("bag", 0)))
             wallet["delivered_at"], wallet["delivered_to"] = now, place
             wallet["balance"] += pay
             ranks.gain(wallet, ranks.DELIVER_XP)
+            kitchen.wear(wallet, ("bag",))
             return pay, wallet["balance"], place
         return self._change(guild_id, user_id, action)
 
@@ -264,6 +268,7 @@ class Wallets:
                 raise EconomyError(f"You need {kitchen.coins(prices[level] - wallet['balance'])} more for that.")
             wallet["balance"] -= prices[level]
             wallet["upgrades"][key] = level + 1
+            wallet.setdefault("tool_uses", {})[key] = kitchen.TOOL_USES[key][level]
             return name, level + 1, wallet["balance"]
         return self._change(guild_id, user_id, action)
 

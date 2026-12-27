@@ -4,6 +4,7 @@ import time
 from core.ui import make_embed
 
 from ..levels.progression import calculate_level, progress_for
+from .icons import named
 from . import games, kitchen, ranks
 from .games import HUNT_WAIT
 from .shop import kitchen_offers, weapon_offers
@@ -45,7 +46,7 @@ def kitchen_page(new_page, wallet):
         book.description += f" Finish it for {kitchen.coins(kitchen.BOOK_BONUS)}."
     for rarity in kitchen.RARITIES:
         dishes = [name for name, kind in kitchen.DISHES.items() if kind == rarity]
-        lines = [name for name in dishes if name in found]
+        lines = [named(name) for name in dishes if name in found]
         hidden = len(dishes) - len(lines)
         if hidden:
             lines.append(f"*{hidden} to find*")
@@ -59,7 +60,7 @@ def kitchen_page(new_page, wallet):
             status = f"Next: {kitchen.coins(offer.price)}"
         else:
             status = offer.status  # maxed out, or the level that unlocks it
-        tools.add_field(name=f"{offer.name} ({level}/{len(prices)})",
+        tools.add_field(name=f"{named(offer.key, offer.name)} ({level}/{len(prices)})",
                         value=f"{effect} per level\n{status}", inline=False)
     return [book, tools]
 
@@ -74,11 +75,11 @@ def hunting_page(new_page, wallet):
             status = kitchen.coins(offer.price) + f", lasts {lasts} hunts"
         else:
             status = offer.status  # equipped, owned or locked
-        weapons.add_field(name=offer.name, value=f"{stats}\n{status}", inline=False)
+        weapons.add_field(name=named(offer.key, offer.name), value=f"{stats}\n{status}", inline=False)
 
     trophies = new_page("Trophies")
     for name, count in wallet["trophies"].items():
-        trophies.add_field(name=name.title(), value=f"x{count}")
+        trophies.add_field(name=named(name, name.title()), value=f"x{count}")
     if not wallet["trophies"]:
         trophies.description = "Nothing caught yet."
     return [weapons, trophies]

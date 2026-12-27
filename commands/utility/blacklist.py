@@ -1,4 +1,5 @@
 """Bot owner only: block users and servers from using the bot."""
+import logging
 import re
 
 import discord
@@ -11,6 +12,8 @@ from ..catalog import meta
 from ..moderation.logs import post_bot_ban
 from .blacklist_notice import notify_server, notify_unblocked, notify_user
 from .blacklist_view import BlacklistView
+
+logger = logging.getLogger(__name__)
 
 
 def parse_id(text):
@@ -28,7 +31,7 @@ class Blacklisting(commands.Cog):
         try:
             await guild.leave()
         except discord.HTTPException as error:
-            print(f"Could not leave blacklisted server {guild.id}: {error}")
+            logger.warning(f"Could not leave blacklisted server {guild.id}: {error}")
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild):

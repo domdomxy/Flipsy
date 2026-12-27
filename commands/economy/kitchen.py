@@ -51,8 +51,15 @@ UPGRADES = {
     "stove": ("Faster stove", "13% shorter cooldown", (1000, 3000, 8000)),
     "chopsticks": ("Lucky chopsticks", "better chance of rare dishes", (1500, 4000, 10000)),
     "wok": ("Master wok", "+20% cooking XP", (2000, 5000, 12000)),
+    "knife": ("Chef's knife", "+10% cooking pay", (3000, 7000, 15000)),
+    "bag": ("Insulated bag", "+10% delivery pay", (4000, 9000, 18000)),
+    "charm": ("Lucky cat", "+4% chance of double cooking pay", (6000, 14000, 28000)),
 }
-UPGRADE_LEVELS = {"pot": 0, "stove": 1, "chopsticks": 2, "wok": 4}
+# How long each level lasts. Deliveries are far rarer than cooks, so the bag counts in smaller numbers.
+TOOL_USES = {key: (150, 250, 400) for key in UPGRADES} | {"bag": (30, 50, 80)}
+TOOL_UNIT = {"bag": "deliveries"}
+COOKING_TOOLS = ("pot", "stove", "chopsticks", "wok", "knife", "charm")
+UPGRADE_LEVELS = {"pot": 0, "stove": 1, "chopsticks": 2, "wok": 4, "knife": 6, "bag": 8, "charm": 10}
 
 
 def unlocked_kitchens(level):
@@ -92,6 +99,28 @@ def deliver_place(level, rng=random, chosen=None):
     return name, rng.randint(low, high)
 
 
+def uses_left(wallet, key):
+    """Uses before the tool drops a level. Tools bought before wear existed start full."""
+    return wallet.get("tool_uses", {}).get(key, TOOL_USES[key][wallet["upgrades"][key] - 1])
+
+
+def wear(wallet, keys):
+    """Use each owned tool once. Returns (name, level left) for those that just broke."""
+    broken = []
+    for key in keys:
+        level = wallet["upgrades"].get(key, 0)
+        if not level:
+            continue
+        left = uses_left(wallet, key) - 1
+        if left <= 0:
+            level -= 1
+            broken.append((UPGRADES[key][0], level))
+            left = TOOL_USES[key][level - 1] if level else 0
+        wallet["upgrades"][key] = level
+        wallet.setdefault("tool_uses", {})[key] = left
+    return broken
+
+
 def coins(amount):
     """An amount with the coin icon. Embed titles and footers can't show it."""
     return f"{COIN} **{amount:,}**"
@@ -112,7 +141,10 @@ def cook(levels, rng=random, level=0, kitchen_name=None):
     dish = rng.choice([name for name, kind in available.items() if kind == rarity])
     _, low, high, _ = RARITIES[rarity]
     _, kitchen_mult = kitchen_for(level, kitchen_name)
-    pay = round(rng.randint(low, high) * (1 + 0.15 * levels.get("pot", 0)) * kitchen_mult)
+    pay = round(rng.randint(low, high) * (1 + 0.15 * levels.get("pot", 0))
+                * (1 + 0.10 * levels.get("knife", 0)) * kitchen_mult)
+    if levels.get("charm") and rng.random() < 0.04 * levels["charm"]:
+        pay *= 2
     return dish, rarity, pay
 
 

@@ -34,7 +34,7 @@ def guide(prefix):
          f"{command('tasks')} has daily, weekly and monthly rewards."),
         ("Upgrade",
          f"{command('shop')} sells weapons, kitchen tools and cosmetics.\n"
-         f"{command('arm bow')} equips a weapon. Weapons wear out after some hunts ({weapons}).\n"
+         f"{command('use w2')} equips the bow; every item's ID is in your inventory. Kitchen tools wear out too and drop a level when they do. Weapons wear out after some hunts ({weapons}).\n"
          f"{command('inventory')} and {command('recipes')} show what you have."),
         ("Gamble",
          f"{command('coinflip 100')}, {command('slots 100')}, {command('blackjack 100')}, "

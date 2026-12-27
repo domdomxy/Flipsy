@@ -1,8 +1,11 @@
 """Per-server command prefixes, saved to a JSON file."""
 import json
+import logging
 import os
 
 from .config import DEFAULT_PREFIX, PREFIX_FILE
+
+logger = logging.getLogger(__name__)
 
 
 class PrefixStore:
@@ -19,7 +22,7 @@ class PrefixStore:
             # Keep the damaged file, so the next save can't wipe every server's prefix for good.
             damaged = self.path.with_name(self.path.stem + ".corrupt.json")
             os.replace(self.path, damaged)
-            print(f"{self.path.name} was unreadable and has been kept as {damaged.name}.")
+            logger.warning(f"{self.path.name} was unreadable and has been kept as {damaged.name}.")
             return {}
 
     def get(self, guild):

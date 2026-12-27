@@ -1,8 +1,11 @@
 """Introduce the bot when it joins a server."""
+import logging
 import discord
 from discord.ext import commands
 
 from core.ui import bot_name, build_embed
+
+logger = logging.getLogger(__name__)
 
 
 def welcome_channel(guild):
@@ -48,7 +51,7 @@ class Welcome(commands.Cog):
         try:
             await channel.send(embed=welcome_embed(self.bot, guild))
         except discord.HTTPException as error:
-            print(f"Could not send the welcome message in {guild.id}: {error}")
+            logger.warning(f"Could not send the welcome message in {guild.id}: {error}")
 
 
 async def setup(bot):

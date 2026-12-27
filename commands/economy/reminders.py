@@ -205,8 +205,6 @@ class Reminders(commands.Cog):
                     channel = await self.bot.fetch_channel(channel_id)
                 except discord.HTTPException:
                     continue
-            guild = self.bot.get_guild(guild_id)
-            prefix = self.bot.prefixes.get(guild)
             kwargs = {
                 "allowed_mentions": discord.AllowedMentions(
                     users=[discord.Object(id=user_id)], replied_user=True
@@ -218,7 +216,7 @@ class Reminders(commands.Cog):
                 )
             try:
                 await channel.send(
-                    f"<@{user_id}> Your **{command}** cooldown is over! Use `{prefix}{command}` again.",
+                    f"<@{user_id}> Your **{command}** cooldown is over!",
                     **kwargs,
                 )
             except discord.HTTPException:

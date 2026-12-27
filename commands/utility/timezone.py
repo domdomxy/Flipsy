@@ -1,6 +1,7 @@
 """Members can share their city and time zone with the server."""
 import asyncio
 import datetime
+import logging
 import sqlite3
 from contextlib import closing
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -15,6 +16,8 @@ from core.ui import reply
 
 from ..catalog import meta
 from .timezone_cards import create_list_card, create_member_card
+
+logger = logging.getLogger(__name__)
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 SCHEMA = """CREATE TABLE IF NOT EXISTS timezones
@@ -146,7 +149,7 @@ class Timezone(commands.Cog):
             if found:
                 ZoneInfo(found[1])  # make sure this computer knows the zone
         except (aiohttp.ClientError, asyncio.TimeoutError, ZoneInfoNotFoundError) as error:
-            print(f"Time zone lookup failed: {error!r}")
+            logger.warning(f"Time zone lookup failed: {error!r}")
             await reply(ctx, "Lookup failed", "I couldn't look that up right now. Try again in a moment.", "error")
             return
         if not found:

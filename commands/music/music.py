@@ -1,5 +1,6 @@
 """Play songs in a voice channel."""
 import asyncio
+import logging
 import shutil
 from collections import defaultdict
 
@@ -13,6 +14,8 @@ from ..catalog import meta
 from .player import MAX_QUEUE, Player
 from .queue_view import QueueView
 from .source import SongError, find_track
+
+logger = logging.getLogger(__name__)
 
 ALONE_TIMEOUT = 60  # seconds with no listeners before leaving
 
@@ -95,7 +98,7 @@ class Music(commands.Cog):
             return
         except (discord.ClientException, asyncio.TimeoutError, RuntimeError) as error:
             search.cancel()
-            print(f"Voice connection failed: {error}")
+            logger.warning(f"Voice connection failed: {error}")
             await reply(ctx, "Couldn't join",
                         "I couldn't connect to the voice channel. Check the bot's terminal.", "error")
             return

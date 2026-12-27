@@ -1,5 +1,6 @@
 """Giveaways: members enter with a button and winners are drawn at the deadline."""
 import datetime
+import logging
 import random
 import re
 import time
@@ -16,6 +17,8 @@ from core.ui import reply
 
 from ..catalog import meta
 from ..moderation.toggles import staff_only
+
+logger = logging.getLogger(__name__)
 
 MIN_SECONDS, MAX_SECONDS = 10, 60 * 86400
 MAX_WINNERS = 20
@@ -207,7 +210,7 @@ class Giveaways(commands.Cog):
                                view=GiveawayView(self, count, ended=True))
             await self.announce_winners(message, giveaway, winners)
         except discord.HTTPException as error:
-            print(f"Could not finish the giveaway {giveaway['message_id']}: {error}")
+            logger.warning(f"Could not finish the giveaway {giveaway['message_id']}: {error}")
 
     async def announce_winners(self, message, giveaway, winners):
         prize = discord.utils.escape_markdown(giveaway["prize"])
@@ -234,7 +237,7 @@ class Giveaways(commands.Cog):
             try:  # one broken giveaway must not stop the loop
                 await self.finish(giveaway)
             except Exception as error:
-                print(f"Giveaway {giveaway['message_id']} failed: {type(error).__name__}: {error}")
+                logger.warning(f"Giveaway {giveaway['message_id']} failed: {type(error).__name__}: {error}")
 
     @check_deadlines.before_loop
     async def before_check_deadlines(self):
@@ -365,7 +368,7 @@ class Giveaways(commands.Cog):
                 try:
                     await channel.get_partial_message(message_id).delete()
                 except discord.HTTPException as error:
-                    print(f"Could not delete the giveaway message {message_id}: {error}")
+                    logger.warning(f"Could not delete the giveaway message {message_id}: {error}")
         await reply(ctx, "Giveaway cancelled", "The giveaway was cancelled.", "success")
 
     async def choices(self, interaction, current, rows):

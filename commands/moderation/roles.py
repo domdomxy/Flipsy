@@ -1,4 +1,5 @@
 """Mute and unmute with a Muted role, and give or take any other role."""
+import logging
 import re
 import time
 from typing import Optional, Union
@@ -16,6 +17,8 @@ from ..options import duration_suggestions
 from .log_embeds import labelled_fields
 from .logs import announce, post_log
 from .members import NO_REASON, audit_reason
+
+logger = logging.getLogger(__name__)
 
 MUTED_ROLE = "Muted"
 MAX_MUTE = 365 * 86400
@@ -37,7 +40,7 @@ async def deny_in(channel, role):
     try:
         await channel.set_permissions(role, overwrite=overwrite, reason="Muted role setup")
     except discord.HTTPException as error:
-        print(f"Could not set up the Muted role in {channel.id}: {error}")
+        logger.warning(f"Could not set up the Muted role in {channel.id}: {error}")
         return False
     return True
 
@@ -97,7 +100,7 @@ class Roles(commands.Cog):
                 try:
                     await member.remove_roles(role, reason="Mute expired")
                 except discord.HTTPException as error:
-                    print(f"Could not unmute {user_id} in {guild_id}: {error}")
+                    logger.warning(f"Could not unmute {user_id} in {guild_id}: {error}")
                     continue  # keep the record and try again
                 await post_log(self.bot, guild, "unmute", "Mute expired",
                                target=member, moderator="Automatic")
@@ -136,7 +139,7 @@ class Roles(commands.Cog):
             try:
                 await member.add_roles(role, reason="Still muted")
             except discord.HTTPException as error:
-                print(f"Could not mute {member.id} again: {error}")
+                logger.warning(f"Could not mute {member.id} again: {error}")
 
     @commands.Cog.listener()
     async def on_member_update(self, before, after):

@@ -1,10 +1,12 @@
 """Entry point: run with `python bot.py`."""
 import asyncio
+import logging
 import os
 
 from dotenv import load_dotenv
 
 from core.bot import Boomer
+from core.console import setup_logging
 
 
 async def main():
@@ -18,4 +20,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    setup_logging()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass  # Ctrl+C is how the bot is stopped; asyncio.run has already closed it
+    logging.getLogger("flipsy").info("Bot stopped")

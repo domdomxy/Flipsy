@@ -1,6 +1,7 @@
 """Finding songs with yt-dlp."""
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -9,6 +10,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import yt_dlp
+
+logger = logging.getLogger(__name__)
 
 # Only these sites are opened as links. The bot runs on a home computer, so an
 # arbitrary link could be used to make it reach devices on the local network.
@@ -66,7 +69,7 @@ def _extract(target):
         with yt_dlp.YoutubeDL(OPTIONS) as ydl:
             info = ydl.extract_info(target, download=False)
     except yt_dlp.utils.DownloadError as error:
-        print(f"yt-dlp: {error}")
+        logger.warning(f"yt-dlp: {error}")
         raise SongError("I couldn't load that song. Details are in the bot's terminal.") from error
     if "entries" in info:  # a search result
         entries = list(info["entries"])
@@ -115,4 +118,4 @@ def close_stream(stream):
         try:
             os.remove(stream.info_path)
         except OSError as error:
-            print(f"Could not delete {stream.info_path}: {error}")
+            logger.warning(f"Could not delete {stream.info_path}: {error}")

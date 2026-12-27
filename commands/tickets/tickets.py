@@ -1,4 +1,5 @@
 """Support tickets: a private channel for each request."""
+import logging
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -11,6 +12,8 @@ from .panel import button_label, panel_embed
 from .service import TicketError, TicketService
 from .store import TicketStore
 from .views import ClosedControls, PanelView, TicketControls
+
+logger = logging.getLogger(__name__)
 
 admin = commands.has_guild_permissions(administrator=True)
 
@@ -67,7 +70,7 @@ class Tickets(commands.Cog):
                 try:
                     await self.service.hide_from(channel, member)
                 except discord.HTTPException as error:
-                    print(f"Could not hide ticket {channel_id}: {error}")
+                    logger.warning(f"Could not hide ticket {channel_id}: {error}")
 
     @commands.Cog.listener()
     async def on_member_remove(self, member):

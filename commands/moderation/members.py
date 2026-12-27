@@ -1,6 +1,7 @@
 """Commands that act on members: ban, kick, timeout and untimeout."""
 import datetime
 import functools
+import logging
 import time
 from typing import Union
 
@@ -16,6 +17,8 @@ from ..catalog import meta
 from ..options import duration_suggestions
 from .log_embeds import NO_REASON, labelled_fields
 from .logs import announce, post_log
+
+logger = logging.getLogger(__name__)
 
 MAX_TIMEOUT = 28 * 86400  # Discord's limit
 MAX_TEMP_BAN = 365 * 86400
@@ -47,7 +50,7 @@ class Members(commands.Cog):
             try:
                 await self.lift_temp_ban(guild, user_id, reason)
             except discord.HTTPException as error:  # keep the record and try again
-                print(f"Could not lift the temporary ban of {user_id} in {guild_id}: {error}")
+                logger.warning(f"Could not lift the temporary ban of {user_id} in {guild_id}: {error}")
 
     @end_temp_bans.before_loop
     async def before_end_temp_bans(self):
@@ -63,7 +66,7 @@ class Members(commands.Cog):
                     invite = await channel.create_invite(
                         max_age=0, max_uses=1, unique=True, reason="Rejoin link after a temporary ban")
                 except discord.HTTPException as error:
-                    print(f"Could not create a rejoin link in {guild.id}: {error}")
+                    logger.warning(f"Could not create a rejoin link in {guild.id}: {error}")
                     return None
                 return invite.url
         return None

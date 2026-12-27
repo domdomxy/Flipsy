@@ -1,4 +1,6 @@
 """One place that turns command errors (prefix and slash) into friendly replies."""
+import logging
+
 from difflib import get_close_matches
 
 import discord
@@ -7,6 +9,8 @@ from discord.ext import commands
 
 from .quiet import Quiet, ignore
 from .ui import bot_name, reply
+
+logger = logging.getLogger(__name__)
 
 
 def _permission_names(permissions):
@@ -160,7 +164,7 @@ def _describe(ctx, error):
     if isinstance(error, commands.CheckFailure):
         return ("You cannot use this command", "You don't meet the requirements to run this command.", "error")
 
-    print(f"Command error in {ctx.command}: {type(error).__name__}: {error}")
+    logger.warning(f"Command error in {ctx.command}: {type(error).__name__}: {error}")
     if isinstance(error, discord.Forbidden):
         description = "Discord blocked this action. Check my role position and channel/server permissions."
     elif isinstance(error, discord.NotFound):

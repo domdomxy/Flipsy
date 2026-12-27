@@ -1,6 +1,7 @@
 """Anti-raid (kick very new accounts) and server-wide lockdown."""
 import asyncio
 import datetime
+import logging
 from collections import defaultdict
 
 import discord
@@ -14,6 +15,8 @@ from core.ui import make_embed, reply
 from ..catalog import meta
 from .lockdown import is_ignored, is_public, plan_lock, plan_unlock
 from .logs import announce, post_log
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_AGE = "7d"
 MAX_AGE = 365 * 86400
@@ -44,7 +47,7 @@ class Raid(commands.Cog):
         try:
             await member.kick(reason=reason)
         except discord.HTTPException as error:
-            print(f"Anti-raid could not kick {member.id} in {member.guild.id}: {error}")
+            logger.warning(f"Anti-raid could not kick {member.id} in {member.guild.id}: {error}")
             if message:  # it didn't happen, so take the notice back
                 await message.delete()
             return
@@ -101,7 +104,7 @@ class Raid(commands.Cog):
             await channel.edit(overwrites=overwrites, reason=f"Lockdown by {by}")
         except discord.HTTPException as error:
             self.store.forget_channel(channel.guild.id, channel.id)
-            print(f"Lockdown failed in {channel.id}: {error}")
+            logger.warning(f"Lockdown failed in {channel.id}: {error}")
             return False
         return True
 
@@ -110,7 +113,7 @@ class Raid(commands.Cog):
         try:
             await channel.edit(overwrites=plan_unlock(channel, changes), reason=f"Lockdown ended by {by}")
         except discord.HTTPException as error:
-            print(f"Could not unlock {channel.id}: {error}")
+            logger.warning(f"Could not unlock {channel.id}: {error}")
             return False
         self.store.forget_channel(channel.guild.id, channel.id)
         return True

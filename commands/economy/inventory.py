@@ -2,6 +2,8 @@
 from core.ui import make_embed
 
 from . import cosmetics, games, kitchen
+from .icons import look, named
+from .item_ids import ANIMAL_CODES, CODES
 from .tabs import send_tabs
 
 PER_PAGE = 6
@@ -23,23 +25,23 @@ def items(wallet, shelf):
                 continue
             most = games.DURABILITY.get(key)
             detail = f"{wallet['uses'].get(key, most)}/{most} hunts left" if most else "Never breaks"
-            rows.append((key.title(), detail + (", equipped" if key == wallet["weapon"] else "")))
+            rows.append((f"`{CODES['weapons', key]}` {named(key, key.title())}", detail + (", equipped" if key == wallet["weapon"] else "")))
         return rows
     if shelf == "trophies":
-        return [(name.title(), f"x{count}") for name, count in wallet["trophies"].items() if count]
+        return [(f"`{ANIMAL_CODES[name]}` {named(name, name.title())}", f"x{count}") for name, count in wallet["trophies"].items() if count]
     if shelf == "tools":
-        return [(kitchen.UPGRADES[key][0], f"Level {level}/{len(kitchen.UPGRADES[key][2])}")
+        return [(named(key, kitchen.UPGRADES[key][0]), f"Level {level}/{len(kitchen.UPGRADES[key][2])}")
                 for key, level in wallet["upgrades"].items() if level]
     if shelf == "looks":
-        rows = []
-        for label, catalog, owned, active in (("Background", cosmetics.BACKGROUNDS, "backgrounds", "background"),
-                                              ("Leaderboard", cosmetics.BOARDS, "boards", "board"),
-                                              ("Frame", cosmetics.FRAMES, "frames", "frame")):
-            for key in wallet[owned]:
-                if key in catalog and key not in ("default", "none"):
-                    rows.append((catalog[key][0], label + (", equipped" if key == wallet[active] else "")))
-        return rows
-    return [(name, kitchen.DISHES[name]) for name in kitchen.DISHES if name in wallet["dishes"]]
+        groups = []
+        for label, kind in (("Backgrounds", "backgrounds"), ("Leaderboard", "boards"), ("Frames", "frames")):
+            catalog, owned, active, free = cosmetics.KINDS[kind]
+            keys = [key for key in catalog if key == free or key in wallet[owned]]
+            lines = [f"`{CODES[kind, key]}` " + look(key, ("\u2705 " if key == wallet[active] else "") + catalog[key][0])
+                     for key in keys]
+            groups.append((label, "\n".join(lines)))
+        return groups
+    return [(named(name), kitchen.DISHES[name]) for name in kitchen.DISHES if name in wallet["dishes"]]
 
 
 async def open_inventory(ctx, wallets, member):
@@ -50,8 +52,13 @@ async def open_inventory(ctx, wallets, member):
             embed = make_embed(ctx, f"{member.display_name}: {SHELVES[shelf][0]}",
                                None if rows else "Nothing here yet.", "brand")
             embed.set_thumbnail(url=member.display_avatar.url)
-            for name, detail in rows[start:start + PER_PAGE]:
-                embed.add_field(name=name, value=detail)
+            embed.set_footer(text=f"Tip: buy with `{ctx.clean_prefix}shop`, equip with `{ctx.clean_prefix}use <id>`")
+            shown = rows[start:start + PER_PAGE]
+            if shelf == "looks":  # one titled list per group, with a gap between them
+                embed.description = "\n\n".join(f"**{group}**\n{owned}" for group, owned in shown)
+            else:
+                for name, detail in shown:
+                    embed.add_field(name=name, value=detail)
             pages.append(embed)
         return pages
 

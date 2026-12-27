@@ -11,10 +11,12 @@ from commands.economy.hunting import HuntView
 class HuntViewTests(unittest.TestCase):
     def test_area_menu_sits_above_the_buttons(self):
         async def build():
-            return HuntView(MagicMock(), MagicMock(), Hunt("slingshot"), econ_level=50)
+            ctx = MagicMock()
+            ctx.author.display_name = "Domdom"
+            view = HuntView(MagicMock(), ctx, Hunt("slingshot"), econ_level=50)
+            view.draw()
+            return view
 
-        view = asyncio.run(build())
-        menu_rows = [item.row for item in view.children if isinstance(item, discord.ui.Select)]
-        button_rows = [item.row for item in view.children if isinstance(item, discord.ui.Button)]
-        self.assertEqual(menu_rows, [0])
-        self.assertEqual(min(button_rows), 1)
+        kinds = [type(item) for item in asyncio.run(build()).walk_children()
+                 if isinstance(item, (discord.ui.Select, discord.ui.Button))]
+        self.assertEqual(kinds, [discord.ui.Select] + [discord.ui.Button] * 9)

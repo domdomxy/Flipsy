@@ -1,4 +1,6 @@
 """The moderation log: which channels receive it and which actions are posted."""
+import logging
+
 from typing import Literal, Optional
 
 import discord
@@ -11,6 +13,8 @@ from core.ui import reply
 
 from ..catalog import meta
 from .log_embeds import build_log
+
+logger = logging.getLogger(__name__)
 
 KINDS = ("warn", "ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
          "role", "restore", "clear", "lock", "unlock", "cooldown", "blacklist", "unblacklist", "antiraid", "antispam", "lockdown")
@@ -61,7 +65,7 @@ async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embed
             for embed in extra_embeds:  # sent one by one: together they could be too long
                 await channel.send(embed=embed)
         except discord.HTTPException as error:
-            print(f"Could not post to the log channel {channel_id}: {error}")
+            logger.warning(f"Could not post to the log channel {channel_id}: {error}")
 
 
 async def post_bot_ban(bot, kind, title, **details):
@@ -69,7 +73,7 @@ async def post_bot_ban(bot, kind, title, **details):
     try:
         invite = await bot.fetch_invite(SUPPORT_INVITE)
     except discord.HTTPException as error:
-        print(f"Could not find the support server for the blacklist log: {error}")
+        logger.warning(f"Could not find the support server for the blacklist log: {error}")
         return
     guild = invite.guild and bot.get_guild(invite.guild.id)
     if guild:

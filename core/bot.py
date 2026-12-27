@@ -1,5 +1,8 @@
 """The Boomer bot: startup, slash command sync and status rotation."""
 import datetime
+import logging
+import time
+from collections import Counter
 from itertools import cycle
 
 import discord
@@ -10,6 +13,8 @@ from .config import EXTENSIONS
 from .prefixes import PrefixStore
 from .ratelimit import RateLimit
 from .visibility import is_private
+
+logger = logging.getLogger(__name__)
 
 ACTIVITIES = (
     discord.Game(name="over your server"),
@@ -66,15 +71,19 @@ class Boomer(commands.Bot):
         return await super().get_context(origin, cls=cls)
 
     async def setup_hook(self):
+        started = time.perf_counter()
         for extension in EXTENSIONS:
             await self.load_extension(extension)
-            print(f"Loaded: {extension}")
+            logger.debug("Loaded %s", extension)
+        groups = Counter(extension.split(".")[1] for extension in EXTENSIONS if extension.startswith("commands."))
+        logger.info("Loaded %d extensions in %.1fs", len(EXTENSIONS), time.perf_counter() - started)
+        logger.info("  %s", ", ".join(f"{group} {count}" for group, count in sorted(groups.items())))
 
         try:
             synced = await self.sync_commands()
-            print(f"Synced {len(synced)} slash command(s).")
+            logger.info(f"Synced {len(synced)} slash command(s)")
         except discord.HTTPException as error:
-            print(f"Slash command sync failed: {error}")
+            logger.warning(f"Slash command sync failed: {error}")
 
         self.rotate_activity.start()
 
@@ -95,7 +104,7 @@ class Boomer(commands.Bot):
         return await self.http.bulk_upsert_global_commands(self.application_id, payload + entry_points)
 
     async def on_ready(self):
-        print(f"Bot is online: {self.user} (ID: {self.user.id})")
+        logger.info(f"Online as {self.user} (ID {self.user.id}) in {len(self.guilds)} server(s). Ctrl+C to stop.")
 
     @tasks.loop(seconds=20)
     async def rotate_activity(self):

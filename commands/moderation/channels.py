@@ -1,6 +1,7 @@
 """Commands that act on channels: clear, lock, unlock and cooldown."""
 import asyncio
 import datetime
+import logging
 from collections import Counter
 from typing import Literal, Optional
 
@@ -15,6 +16,8 @@ from ..catalog import meta
 from ..options import duration_suggestions, slowmode_suggestions
 from .log_embeds import transcript
 from .logs import announce, post_log
+
+logger = logging.getLogger(__name__)
 
 MAX_SLOWMODE = 6 * 3600  # Discord's limit
 MAX_LOCK = 28 * 86400  # longest temporary lock or unlock
@@ -83,7 +86,7 @@ class Channels(commands.Cog):
                            f"Channel {state} again", skip_channel_id=channel.id,
                            moderator="Automatic", fields=[("Channel", channel.mention)])
         except discord.HTTPException as error:
-            print(f"Could not restore permissions in {channel.id}: {error}")
+            logger.warning(f"Could not restore permissions in {channel.id}: {error}")
         finally:
             if self.restore_tasks.get(channel.id) is asyncio.current_task():
                 del self.restore_tasks[channel.id]

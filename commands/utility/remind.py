@@ -1,4 +1,5 @@
 """!remind: a message to yourself, delivered later."""
+import logging
 import time
 
 import discord
@@ -10,6 +11,8 @@ from core.reminderstore import ReminderStore
 from core.ui import reply
 
 from ..catalog import meta
+
+logger = logging.getLogger(__name__)
 
 MAX_WAIT = 365 * 86400
 MAX_WAITING = 10  # per person
@@ -79,7 +82,7 @@ class Remind(commands.Cog):
             except (discord.Forbidden, discord.NotFound):
                 pass  # nowhere left to send it
             except discord.HTTPException as error:  # keep it and try again
-                print(f"Could not send reminder {number}: {error}")
+                logger.warning(f"Could not send reminder {number}: {error}")
                 continue
             self.store.remove(number)
 

@@ -1,5 +1,6 @@
 """Join to create: members get their own temporary voice channel and control it."""
 import asyncio
+import logging
 import time
 from collections import defaultdict
 
@@ -13,6 +14,8 @@ from core.ui import build_embed, reply
 from ..catalog import meta
 from .rooms_panel import RoomPanel
 from .rooms_store import RoomStore
+
+logger = logging.getLogger(__name__)
 
 HUB_NAME = "➕ Join to create"
 RENAME_WINDOW = 600  # Discord allows two channel renames per 10 minutes
@@ -88,7 +91,7 @@ class VoiceRooms(commands.Cog):
                     "Only the owner can change it, and it is deleted when everyone leaves.",
                     "brand"), view=self.panel)
             except discord.HTTPException as error:
-                print(f"Could not send the room panel: {error}")
+                logger.warning(f"Could not send the room panel: {error}")
 
     async def delete_room(self, room):
         try:
@@ -96,7 +99,7 @@ class VoiceRooms(commands.Cog):
         except discord.NotFound:
             pass
         except discord.HTTPException as error:
-            print(f"Could not delete voice room {room.id}: {error}")
+            logger.warning(f"Could not delete voice room {room.id}: {error}")
             return  # keep the record so it is retried later
         self.store.forget_room(room.id)
         self.renames.pop(room.id, None)
@@ -105,7 +108,7 @@ class VoiceRooms(commands.Cog):
         try:
             await self.create_room(member, hub)
         except discord.HTTPException as error:
-            print(f"Could not create a voice room in {member.guild.id}: {error}")
+            logger.warning(f"Could not create a voice room in {member.guild.id}: {error}")
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):

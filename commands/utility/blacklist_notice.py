@@ -1,10 +1,13 @@
 """Tell a server or user about the blacklist: added (with where to appeal) or removed."""
+import logging
 import discord
 
 from core.config import SUPPORT_INVITE
 from core.ui import bot_name
 
 from ..general.welcome import welcome_channel
+
+logger = logging.getLogger(__name__)
 
 APPEAL = "If you think this is a mistake, you can appeal in the support server."
 RED, GREEN = 0xE74C3C, 0x2ECC71
@@ -40,7 +43,7 @@ async def notify_server(bot, guild):
     try:
         await channel.send(embed=embed, view=appeal_button())
     except discord.HTTPException as error:
-        print(f"Could not send the blacklist notice in {guild.id}: {error}")
+        logger.warning(f"Could not send the blacklist notice in {guild.id}: {error}")
 
 
 async def send_dm(bot, user_id, **message):
@@ -49,7 +52,7 @@ async def send_dm(bot, user_id, **message):
         user = bot.get_user(user_id) or await bot.fetch_user(user_id)
         await user.send(**message)
     except discord.HTTPException as error:
-        print(f"Could not DM user {user_id} about the blacklist: {error}")
+        logger.warning(f"Could not DM user {user_id} about the blacklist: {error}")
         return False
     return True
 

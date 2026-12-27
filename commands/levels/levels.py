@@ -1,4 +1,6 @@
 """XP earning, rank and leaderboard commands, and level role rewards."""
+import logging
+
 from typing import Literal
 
 import discord
@@ -14,6 +16,8 @@ from .cards import create_rank_card
 from .leaderboard import LeaderboardView
 from .progression import calculate_level, message_xp, normalize, progress_for
 from .storage import LevelStore
+
+logger = logging.getLogger(__name__)
 
 
 class Levels(commands.Cog):
@@ -66,7 +70,7 @@ class Levels(commands.Cog):
         try:
             await message.channel.send(embed=embed)
         except discord.HTTPException as error:
-            print(f"Could not send level-up message: {error}")
+            logger.warning(f"Could not send level-up message: {error}")
 
     async def award_roles(self, member, new_level):
         """Give every reward earned so far that the member lacks. Returns what was added."""
@@ -78,13 +82,13 @@ class Levels(commands.Cog):
             if role is None or role in member.roles:
                 continue
             if role >= member.guild.me.top_role:
-                print(f"Cannot assign level reward role {role_id} in guild {member.guild.id}: role hierarchy.")
+                logger.warning(f"Cannot assign level reward role {role_id} in guild {member.guild.id}: role hierarchy.")
                 continue
             try:
                 await member.add_roles(role, reason=f"Reached level {level}")
                 added.append((level, role))
             except discord.HTTPException as error:
-                print(f"Could not assign level reward role {role_id}: {error}")
+                logger.warning(f"Could not assign level reward role {role_id}: {error}")
         return added
 
     # ---- Rank and leaderboard

@@ -7,6 +7,9 @@ from core.box import container, disable
 from core.ui import build_embed
 
 from . import cosmetics, games, kitchen, pictures, ranks
+from .icons import ITEMS, LOOKS
+from .item_ids import CODES
+from .item_info import name_of
 from .store import EconomyError
 
 CATEGORIES = {  # key: (label, description)
@@ -40,15 +43,15 @@ def weapon_offers(wallet):
     for key, (price, shots, accuracy, _) in games.WEAPONS.items():
         req = games.WEAPON_LEVELS.get(key, 0)
         lasts = games.DURABILITY.get(key)
-        detail = (f"{WEAPON_NOTES[key]}\n{shots} shots, {accuracy:.0%} hit chance, "
-                  f"{f'lasts {lasts} hunts' if lasts else 'unbreakable'}")
+        detail = (f"{WEAPON_NOTES[key]}.\n-# {shots} shots · {accuracy:.0%} hit chance · "
+                  f"{f'lasts {lasts} hunts' if lasts else 'never breaks'}")
         if key == wallet["weapon"]:
             left = wallet["uses"].get(key)
             yield Offer(key, key.title(), detail, f"Equipped, {left} hunts left" if left else "Equipped")
         elif key in wallet["weapons"]:
             yield Offer(key, key.title(), detail, "Owned", action="equip")
         elif econ_level < req:
-            yield Offer(key, key.title(), detail, f"Unlocks at economy level {req}")
+            yield Offer(key, key.title(), detail, f"Level {req}")
         else:
             yield Offer(key, key.title(), detail, f"{price:,} coins", price, "buy")
 
@@ -59,11 +62,15 @@ def kitchen_offers(wallet):
         req = kitchen.UPGRADE_LEVELS.get(key, 0)
         level = wallet["upgrades"].get(key, 0)
         bar = "■" * level + "□" * (len(prices) - level)
-        detail = f"{bar}  level {level}/{len(prices)}\n{effect} per level"
+        detail = f"{effect[0].upper()}{effect[1:]} per level.\n-# {bar} level {level}/{len(prices)}"
+        if level:
+            detail += f" · {kitchen.uses_left(wallet, key)} {kitchen.TOOL_UNIT.get(key, 'cooks')} left"
+        else:
+            detail += f" · lasts {kitchen.TOOL_USES[key][0]} {kitchen.TOOL_UNIT.get(key, 'cooks')}"
         if level >= len(prices):
             yield Offer(key, name, detail, "Maxed out")
         elif econ_level < req:
-            yield Offer(key, name, detail, f"Unlocks at economy level {req}")
+            yield Offer(key, name, detail, f"Level {req}")
         else:
             yield Offer(key, name, detail, f"Level {level + 1} for {prices[level]:,} coins",
                         prices[level], "buy")
@@ -136,7 +143,9 @@ class ShopView(discord.ui.LayoutView):
 
         tabs = [self.category_menu()]
         items = discord.ui.Select(placeholder="Choose an item", options=[
-            discord.SelectOption(label=offer.name, value=offer.key, description=offer.status,
+            discord.SelectOption(label=offer.name, value=offer.key,
+                                 description=f"ID {CODES[self.category, offer.key]} · {offer.status}",
+                                 emoji=(LOOKS if self.category in cosmetics.KINDS else ITEMS).get(offer.key),
                                  default=self.picked is not None and offer.key == self.picked.key)
             for offer in shown])
         items.callback = self.choose_item
@@ -176,19 +185,12 @@ class ShopView(discord.ui.LayoutView):
 
     def confirm_button(self):
         offer = self.picked
-        if offer is None:
+        if offer is None or offer.action != "buy":  # equipping is done with !use
             return None
         short = offer.price - self.wallet()["balance"]
-        if offer.action is None:
-            label = offer.status
-        elif offer.action == "equip":
-            label = f"Equip {offer.name}"
-        elif short > 0:
-            label = f"Need {short:,} more coins"
-        else:
-            label = f"Buy for {offer.price:,} coins"
+        label = f"Need {short:,} more coins" if short > 0 else f"Buy for {offer.price:,} coins"
         button = discord.ui.Button(label=label, style=discord.ButtonStyle.success,
-                                   disabled=offer.action is None or short > 0)
+                                   disabled=short > 0)
         button.callback = self.confirm
         return button
 
@@ -197,12 +199,17 @@ class ShopView(discord.ui.LayoutView):
         lines += [f"**Your balance:** {kitchen.coins(self.wallet()['balance'])}", ""]
         shown, pages = self.shelf(offers(self.wallet(), self.category))
         for offer in shown:
-            mark = "› " if self.picked and offer.key == self.picked.key else ""
+            code = CODES[self.category, offer.key]
+            name = name_of(self.category, offer.key)
+            icon = (LOOKS if self.category in cosmetics.KINDS else ITEMS).get(offer.key, "")
             price = kitchen.coins(offer.price) if offer.action == "buy" else offer.status
-            name = offer.name
+            mark = "› " if self.picked and offer.key == self.picked.key else ""
+            # Names and IDs are inline code, so a tap copies them for !buy, !use and !item.
+            lines += [f"{mark}{icon} `{name}` `{code}` · {price}", offer.detail]
             if self.category in ("backgrounds", "boards") and offer.key in pictures.PICTURES:
-                name = f"[{name}]({pictures.page_url(offer.key)})"
-            lines += [f"{mark}**{name}** | {price}", offer.detail, ""]
+                lines.append(f"-# [About the picture]({pictures.page_url(offer.key)})")
+            lines.append("")
+        lines.append("-# Tap a name or ID to copy it. `!buy`, `!use` and `!item` accept either.")
         if pages > 1:
             lines.append(f"Page {self.page + 1} of {pages}")
         title = f"Shop: {CATEGORIES[self.category][0]}"
@@ -253,8 +260,7 @@ class ShopView(discord.ui.LayoutView):
         except EconomyError as error:
             await self.update(interaction, str(error))
             return
-        done = "Equipped" if offer.action == "equip" else "Bought"
-        await self.update(interaction, f"{done}: **{offer.name}**.")
+        await self.update(interaction, f"Bought **{offer.name}**. Details: `!item {CODES[self.category, offer.key]}`")
 
     async def on_timeout(self):
         disable(self)

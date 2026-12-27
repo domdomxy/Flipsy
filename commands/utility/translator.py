@@ -1,9 +1,12 @@
 """The translation services: Google first, MyMemory if that fails."""
 import asyncio
+import logging
 
 import aiohttp
 
 from .languages import find
+
+logger = logging.getLogger(__name__)
 
 GOOGLE_URL = "https://translate.googleapis.com/translate_a/single"
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
@@ -70,7 +73,7 @@ async def translate(text, target, source=None):
             try:
                 translated, detected = await service(session, text, source, target)
             except FAILURES as error:
-                print(f"{name} translation failed: {type(error).__name__}: {error}")
+                logger.warning(f"{name} translation failed: {type(error).__name__}: {error}")
                 continue
             return translated, (find(detected) or detected) if detected else None, name
     raise TranslationError("The translation services aren't answering. Please try again in a little while.")

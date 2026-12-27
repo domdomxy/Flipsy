@@ -1,4 +1,5 @@
 """Translate typed text, a replied message, or any message from its Apps menu."""
+import logging
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -8,6 +9,8 @@ from core.ui import bot_name, make_embed, reply
 from ..catalog import meta
 from ..options import language_suggestions
 from . import languages, translator
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_TARGET = "en"
 MAX_CHARS = 2000
@@ -129,7 +132,7 @@ class Translate(commands.Cog):
         if isinstance(error, app_commands.CommandOnCooldown):
             message = f"Please wait {max(1, round(error.retry_after))} second(s)."
         else:
-            print(f"Translate menu failed: {type(error).__name__}: {error}")
+            logger.warning(f"Translate menu failed: {type(error).__name__}: {error}")
             message = "I couldn't translate that message."
         send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
         await send(message, ephemeral=True)

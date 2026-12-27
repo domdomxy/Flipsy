@@ -1,5 +1,6 @@
 """One queue and playback loop per server."""
 import asyncio
+import logging
 import subprocess
 from collections import deque
 
@@ -9,6 +10,8 @@ from core.ui import build_embed
 
 from .buffer import BufferedSource
 from .source import SongError, close_stream, open_stream
+
+logger = logging.getLogger(__name__)
 
 IDLE_TIMEOUT = 180  # seconds with an empty queue before leaving
 MAX_QUEUE = 50
@@ -39,7 +42,7 @@ class Player:
             await self.channel.send(
                 embed=build_embed(self.bot, self.voice.guild, title, description, kind))
         except discord.HTTPException as error:
-            print(f"Could not send music message: {error}")
+            logger.warning(f"Could not send music message: {error}")
 
     async def run(self):
         try:
@@ -51,7 +54,7 @@ class Player:
                 try:
                     await self.play(self.current)
                 except (SongError, discord.ClientException) as error:
-                    print(f"Playback failed: {error}")
+                    logger.warning(f"Playback failed: {error}")
                     await self.announce("Skipped", f"Couldn't play {self.current.link}.", "warning")
                 self.current = None
         except asyncio.TimeoutError:
@@ -65,7 +68,7 @@ class Player:
 
         def finished(error):  # runs in the audio thread
             if error:
-                print(f"Audio error: {error}")
+                logger.warning(f"Audio error: {error}")
             loop.call_soon_threadsafe(done.set)
 
         self.skipped = False

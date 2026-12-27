@@ -4,6 +4,7 @@ Each action returns the text to show the person who asked. A refused action rais
 """
 import asyncio
 import io
+import logging
 import re
 from collections import defaultdict
 
@@ -12,6 +13,8 @@ import discord
 from core.ui import build_embed
 
 from .message import ticket_embed
+
+logger = logging.getLogger(__name__)
 
 ACCESS = dict(view_channel=True, send_messages=True, read_message_history=True,
               attach_files=True, embed_links=True)
@@ -202,6 +205,6 @@ class TicketService:
         try:
             await target.send(embed=embed, file=discord.File(data, f"ticket-{ticket['number']:04d}.txt"))
         except discord.HTTPException as error:
-            print(f"Could not save the transcript of {channel.id}: {error}")
+            logger.warning(f"Could not save the transcript of {channel.id}: {error}")
             raise TicketError("I couldn't save the transcript, so the ticket was not deleted. "
                               "Check my permissions in the transcript channel.") from error
