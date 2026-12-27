@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.box import box, container, disable
 from core.ui import COLORS, make_embed, reply
 
 from ..catalog import meta
@@ -22,24 +23,24 @@ from .store import EconomyError
 from .rules import RULES_VERSION, rules_embed
 
 
-class LocationSelectView(discord.ui.View):
-    """Select menu at the bottom of !cook / !deliver to switch unlocked locations."""
+class LocationSelectView(discord.ui.LayoutView):
+    """The !cook / !deliver box, with a menu to switch between unlocked locations."""
 
-    def __init__(self, wallets, owner_id, field, options, active, locked=None):
+    def __init__(self, embed, wallets, owner_id, field, options, active, locked=None):
         super().__init__(timeout=120)
         self.wallets = wallets
         self.owner_id = owner_id
         self.field = field
         self.locked = locked or {}  # label: economy level that unlocks it
-        select = discord.ui.Select(
+        self.select = discord.ui.Select(
             placeholder="Switch location...",
             options=[
                 discord.SelectOption(label=label, value=label, description=desc, default=(label == active))
                 for label, desc in options
             ],
         )
-        select.callback = self.on_select
-        self.add_item(select)
+        self.select.callback = self.on_select
+        self.add_item(container(embed, bottom=[[self.select]]))
 
     async def interaction_check(self, interaction: discord.Interaction):
         if interaction.user.id == self.owner_id:
@@ -54,10 +55,8 @@ class LocationSelectView(discord.ui.View):
                 f"**{chosen}** unlocks at economy level {self.locked[chosen]}.", ephemeral=True)
             return
         self.wallets.set_choice(interaction.guild.id, self.owner_id, self.field, chosen)
-        for item in self.children:
-            if isinstance(item, discord.ui.Select):
-                for opt in item.options:
-                    opt.default = opt.value == chosen
+        for opt in self.select.options:
+            opt.default = opt.value == chosen
         await interaction.response.edit_message(view=self)
         await interaction.followup.send(f"Location set to **{chosen}** for next time.", ephemeral=True)
 
@@ -77,20 +76,34 @@ def cook_embed(ctx, result):
     return embed
 
 
-class CoinflipView(discord.ui.View):
-    """Interactive coin flip with Flip Heads, Flip Tails, and 2x Bet buttons."""
+class CoinflipView(discord.ui.LayoutView):
+    """The coin flip box, with Flip Heads, Flip Tails and 2x Bet buttons."""
 
-    def __init__(self, cog, ctx, bet):
+    def __init__(self, cog, ctx, bet, embed):
         super().__init__(timeout=60)
         self.cog, self.ctx, self.bet = cog, ctx, bet
         self.message = None
-        self._sync_buttons()
+        self.draw(embed)
 
-    def _sync_buttons(self):
+    def draw(self, embed):
         balance = self.cog.wallets.wallet(self.ctx.guild.id, self.ctx.author.id)["balance"]
-        self.heads_btn.disabled = balance < self.bet
-        self.tails_btn.disabled = balance < self.bet
-        self.double_btn.disabled = not check_bet(self.bet * 2) or balance < self.bet * 2
+        short = balance < self.bet
+        buttons = []
+        for label, guess, factor, style, disabled in (
+                ("Flip Heads", "heads", 1, discord.ButtonStyle.primary, short),
+                ("Flip Tails", "tails", 1, discord.ButtonStyle.primary, short),
+                ("2x Bet (Heads)", "heads", 2, discord.ButtonStyle.success,
+                 not check_bet(self.bet * 2) or balance < self.bet * 2)):
+            button = discord.ui.Button(label=label, style=style, disabled=disabled)
+            button.callback = self._chooser(guess, factor)
+            buttons.append(button)
+        self.clear_items()
+        self.add_item(container(embed, bottom=[buttons]))
+
+    def _chooser(self, guess, factor):
+        async def choose(interaction):
+            await self._flip(interaction, guess, self.bet * factor)
+        return choose
 
     async def interaction_check(self, interaction: discord.Interaction):
         if interaction.user.id == self.ctx.author.id:
@@ -108,33 +121,23 @@ class CoinflipView(discord.ui.View):
             await interaction.response.send_message(str(error), ephemeral=True)
             return
         self.bet = bet
-        self._sync_buttons()
-        embed = make_embed(
-            self.ctx, "Coin flip",
-            f"It's **{side}**! You {'won' if won else 'lost'} {coins(bet)} "
-            f"and now have {coins(balance)}.",
-            "success" if won else "error",
-        )
-        await interaction.response.edit_message(embed=embed, view=self)
-
-    @discord.ui.button(label="Flip Heads", style=discord.ButtonStyle.primary)
-    async def heads_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._flip(interaction, "heads", self.bet)
-
-    @discord.ui.button(label="Flip Tails", style=discord.ButtonStyle.primary)
-    async def tails_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._flip(interaction, "tails", self.bet)
-
-    @discord.ui.button(label="2x Bet (Heads)", style=discord.ButtonStyle.success)
-    async def double_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._flip(interaction, "heads", self.bet * 2)
+        self.draw(coinflip_embed(self.ctx, side, won, bet, balance))
+        await interaction.response.edit_message(view=self)
 
     async def on_timeout(self):
+        disable(self)
         if self.message:
             try:
-                await self.message.edit(view=None)
+                await self.message.edit(view=self)
             except discord.HTTPException:
                 pass
+
+
+def coinflip_embed(ctx, side, won, bet, balance):
+    return make_embed(
+        ctx, "Coin flip",
+        f"It's **{side}**! You {'won' if won else 'lost'} {coins(bet)} and now have {coins(balance)}.",
+        "success" if won else "error")
 
 
 def balance_embed(member, wallet, place, prefix, now):
@@ -168,10 +171,10 @@ class Economy(EconomyCog):
             return
         reward, streak, balance = result
         to_bonus = 7 - streak % 7
-        await reply(ctx, "Daily bowl",
-                    f"You claimed {coins(reward)}.\n"
-                    f"**Streak:** {streak} day(s), weekly bonus in {to_bonus}\n"
-                    f"**Balance:** {coins(balance)}", "brand")
+        embed = make_embed(ctx, "Daily bowl", f"You claimed {coins(reward)}.", "brand")
+        embed.add_field(name="Streak", value=f"{streak} day(s), weekly bonus in {to_bonus}")
+        embed.add_field(name="Balance", value=coins(balance))
+        await ctx.send(view=box(embed))
         self.record_task(ctx, "daily")
         await self.schedule_reminder(ctx, "daily", kitchen.daily_ready(now))
 
@@ -189,12 +192,12 @@ class Economy(EconomyCog):
                 locked[name] = required
                 detail += f", unlocks at level {required}"
             choices.append((name, detail))
-        view = LocationSelectView(
-            self.wallets, ctx.author.id, "kitchen", choices, result["kitchen"], locked)
         embed = cook_embed(ctx, result)
         embed.set_image(url="attachment://kitchen.png")
         picture = discord.File(kitchen_art.render(result["kitchen"], result["rarity"]), "kitchen.png")
-        await ctx.send(embed=embed, file=picture, view=view)
+        view = LocationSelectView(
+            embed, self.wallets, ctx.author.id, "kitchen", choices, result["kitchen"], locked)
+        await ctx.send(file=picture, view=view)
         self.record_task(ctx, "cook")
         await self.schedule_reminder(ctx, "cook", result["next"])
 
@@ -204,8 +207,8 @@ class Economy(EconomyCog):
         member = member or ctx.author
         wallet = self.wallets.wallet(ctx.guild.id, member.id)
         place = self.wallets.place(ctx.guild.id, member.id)
-        await ctx.send(embed=balance_embed(member, wallet, place, self.bot.prefixes.get(ctx.guild),
-                                           time.time()))
+        await ctx.send(view=box(balance_embed(member, wallet, place, self.bot.prefixes.get(ctx.guild),
+                                              time.time())))
 
     @commands.hybrid_command(name="profile", aliases=["me"], **meta("profile"))
     @commands.guild_only()
@@ -227,9 +230,9 @@ class Economy(EconomyCog):
     @commands.hybrid_command(name="shop", **meta("shop"))
     @commands.guild_only()
     @app_commands.describe(category="Which shelf to open")
-    async def shop(self, ctx, category: Literal["weapons", "kitchen", "backgrounds", "frames"] = "weapons"):
+    async def shop(self, ctx, category: Literal["weapons", "kitchen", "backgrounds", "boards", "frames"] = "weapons"):
         view = ShopView(self.bot, self.wallets, ctx.guild, ctx.author.id, category)
-        view.message = await ctx.send(embed=view.embed(), view=view)
+        view.message = await ctx.send(view=view)
 
     @commands.hybrid_command(name="buy", **meta("buy"))
     @commands.guild_only()
@@ -316,14 +319,14 @@ class Economy(EconomyCog):
             embed.add_field(name="Balance", value=coins(balance))
             embed.add_field(name="Next order", value=f"<t:{int(ready) + 1}:R>")
 
-            options = {}
             unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)
             if len(unlocked) > 1:
                 choices = [(name, f"{low}-{high} noodles, {kitchen.deliver_wait(name) // 60} min")
                            for _, name, (low, high) in unlocked]
-                options["view"] = LocationSelectView(
-                    self.wallets, ctx.author.id, "deliver_place", choices, place)
-            await ctx.send(embed=embed, **options)
+                view = LocationSelectView(embed, self.wallets, ctx.author.id, "deliver_place", choices, place)
+            else:
+                view = box(embed)
+            await ctx.send(view=view)
             self.record_task(ctx, "deliver")
             await self.schedule_reminder(ctx, "deliver", ready)
 
@@ -335,14 +338,8 @@ class Economy(EconomyCog):
         result = await self.attempt(ctx, self.wallets.coinflip, ctx.author.id, bet, guess)
         if result:
             side, won, balance = result
-            view = CoinflipView(self, ctx, bet)
-            embed = make_embed(
-                ctx, "Coin flip",
-                f"It's **{side}**! You {'won' if won else 'lost'} {coins(bet)} "
-                f"and now have {coins(balance)}.",
-                "success" if won else "error",
-            )
-            view.message = await ctx.send(embed=embed, view=view)
+            view = CoinflipView(self, ctx, bet, coinflip_embed(ctx, side, won, bet, balance))
+            view.message = await ctx.send(view=view)
 
     async def change_balance(self, ctx, member, amount, sign):
         if member.bot or not 1 <= amount <= 1_000_000_000:

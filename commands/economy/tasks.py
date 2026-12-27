@@ -1,4 +1,4 @@
-"""The tasks command: one box with period buttons, the picture, Claim and Reroll.
+"""The tasks command: one box with period buttons, a checklist, its progress bar, Claim and Reroll.
 
 Reroll opens a menu to pick which task to swap.
 """
@@ -8,6 +8,8 @@ from typing import Literal
 import discord
 from discord import app_commands
 from discord.ext import commands
+
+from core.ui import build_embed
 
 from ..catalog import meta
 from . import pictures, ranks, task_card
@@ -24,13 +26,15 @@ class TasksView(discord.ui.LayoutView):
         self.picking = False  # whether the "which task?" menu is open
 
     async def build(self, notice=None):
-        """Lay out the box for the current period and return its picture."""
+        """Lay out the box for the current period and return its two pictures."""
         tasks, user_id = self.cog.tasks, self.user.id
         items = tasks.snapshot(user_id, self.period)
-        background = self.cog.wallets.wallet(self.guild.id, user_id).get("background", "default")
+        wallet = self.cog.wallets.wallet(self.guild.id, user_id)
+        background = wallet.get("background", "default")
         await pictures.ensure(background)
         image = await asyncio.to_thread(
-            task_card.render, self.user.display_name, f"{self.period.title()} tasks", items, background)
+            task_card.render, items, background)
+        progress = await asyncio.to_thread(task_card.render_progress, f"{self.period.title()} progress", items, background)
 
         periods = []
         for period in PERIODS:
@@ -56,16 +60,26 @@ class TasksView(discord.ui.LayoutView):
             menu.callback = self.reroll
             rows.append(discord.ui.ActionRow(menu))
 
-        footer = f"-# Resets <t:{resets_at(self.period)}:R>. Each task can be rerolled once."
+        header = (f"### \U0001F4CB {self.user.mention}'s {self.period.title()} Checklist\n"
+                  "Finish tasks to earn coins and XP.\n"
+                  f"Balance: {coins(wallet['balance'])}")
+        footer = f"\u23F0 {self.period.title()} checklist resets <t:{resets_at(self.period)}:R>\n-# Each task can be rerolled once."
+        if notice:
+            footer = f"{notice}\n{footer}"
         self.clear_items()
         self.add_item(discord.ui.Container(
             discord.ui.ActionRow(*periods),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay(header),
             discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://tasks.png")),
-            discord.ui.TextDisplay(f"{notice}\n{footer}" if notice else footer),
+            discord.ui.Separator(),
+            discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://progress.png")),
+            discord.ui.TextDisplay(footer),
+            discord.ui.Separator(),
             *rows,
             accent_colour=discord.Colour.blurple(),
         ))
-        return discord.File(image, filename="tasks.png")
+        return [discord.File(image, filename="tasks.png"), discord.File(progress, filename="progress.png")]
 
     async def interaction_check(self, interaction):
         if interaction.user.id == self.user.id:
@@ -75,8 +89,10 @@ class TasksView(discord.ui.LayoutView):
 
     async def update(self, interaction, notice=None):
         await interaction.response.defer()  # drawing can outlast Discord's 3 seconds
-        file = await self.build(notice)
-        await interaction.edit_original_response(view=self, attachments=[file])
+        files = await self.build(notice)
+        # The mention only names the member; it shouldn't ping them.
+        await interaction.edit_original_response(
+            view=self, attachments=files, allowed_mentions=discord.AllowedMentions.none())
 
     def chooser(self, period):
         async def choose(interaction):
@@ -115,7 +131,7 @@ class TasksView(discord.ui.LayoutView):
                 item.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException:
                 pass
 
@@ -124,9 +140,25 @@ class Tasks(EconomyCog):
     def __init__(self, bot):
         super().__init__(bot)
         self.tasks = TaskStore()
+        self.notices = set()  # messages still being sent
 
-    def record(self, user_id: int, action: str, amount: int = 1):
-        self.tasks.record(user_id, action, amount)
+    def record(self, user_id: int, action: str, amount: int = 1, channel=None):
+        finished = self.tasks.record(user_id, action, amount)
+        if finished and channel is not None:
+            notice = asyncio.create_task(self.announce(channel, user_id, finished))
+            self.notices.add(notice)
+            notice.add_done_callback(self.notices.discard)
+
+    async def announce(self, channel, user_id, finished):
+        """Tell someone there's a reward waiting."""
+        guild = channel.guild
+        lines = [f"**{label}** ({period})" for period, label in finished]
+        text = (f"<@{user_id}> finished:\n" + "\n".join(lines)
+                + f"\nClaim your reward with `{self.bot.prefixes.get(guild)}tasks`.")
+        try:
+            await channel.send(embed=build_embed(self.bot, guild, "Task complete", text, "success"))
+        except discord.HTTPException:
+            pass  # no permission to post here; the reward still waits in !tasks
 
     @commands.hybrid_command(name="tasks", **meta("tasks"))
     @commands.guild_only()
@@ -134,8 +166,8 @@ class Tasks(EconomyCog):
     async def tasks_command(self, ctx, period: Literal["daily", "weekly", "monthly"] = "daily"):
         await ctx.defer()
         view = TasksView(self, ctx.guild, ctx.author, period)
-        file = await view.build()
-        view.message = await ctx.send(view=view, file=file)
+        files = await view.build()
+        view.message = await ctx.send(view=view, files=files, allowed_mentions=discord.AllowedMentions.none())
 
 
 async def setup(bot):

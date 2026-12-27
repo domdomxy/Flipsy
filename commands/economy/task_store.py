@@ -66,14 +66,21 @@ class TaskStore:
                 yield db
 
     def record(self, user_id, action, amount=1, now=None):
+        """Count progress. Returns (period, label) for each task this just finished."""
         if action not in POOL:
-            return
+            return []
+        finished = []
         with self._open() as db:
             for period, key in current_keys(now).items():
+                who = (user_id, period, key)
+                waiting = {item["position"] for item in self._items(db, who) if not item["ready"]}
                 db.execute("INSERT INTO task_progress VALUES (?, ?, ?, ?, ?, 0) "
                            "ON CONFLICT(user_id, period, period_key, action) "
                            "DO UPDATE SET progress = progress + excluded.progress",
-                           (user_id, period, key, action, amount))
+                           (*who, action, amount))
+                finished += [(period, item["label"]) for item in self._items(db, who)
+                             if item["ready"] and item["position"] in waiting]
+        return finished
 
     def _progress(self, db, who):
         rows = db.execute("SELECT action, progress, claimed FROM task_progress "

@@ -23,6 +23,10 @@ PICTURES = {
     "starry": ("Van Gogh - Starry Night - Google Art Project.jpg", 0.3),
     "ramen": ("The Japanese-style Chinese noodle RAMEN of the restaurant RAIRAIKEN at Yutenji Tokyo.jpg", 0.5),
     "jiro": ("Ramen Jump 002.jpg", 0.5),
+    "aurora": ("Polarlicht 2.jpg", 0.5),
+    "lilies": ("Claude Monet - Water Lilies - 1906, Ryerson.jpg", 0.5),
+    "bluemarble": ("The Earth seen from Apollo 17.jpg", 0.5),
+    "spiral": ("NGC 4414 (NASA-med).jpg", 0.5),
 }
 _failed = {}  # key -> when the download last failed
 

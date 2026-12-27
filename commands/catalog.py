@@ -155,7 +155,7 @@ COMMANDS = {
         usage="[@member]", examples=["{prefix}inventory"]),
     "recipes": _entry("economy", "Open your recipe book.",
         usage="", examples=["{prefix}recipes"]),
-    "shop": _entry("economy", "Browse and buy weapons, kitchen tools, and rank card cosmetics.",
+    "shop": _entry("economy", "Browse and buy weapons, kitchen tools, and rank card or leaderboard cosmetics.",
         usage="[weapons|kitchen|backgrounds|frames]", examples=["{prefix}shop", "{prefix}shop backgrounds"]),
     "buy": _entry("economy", "Buy a weapon or kitchen tool.",
         usage="<bow|shotgun|rifle|pot|stove|chopsticks|wok>", examples=["{prefix}buy bow"]),

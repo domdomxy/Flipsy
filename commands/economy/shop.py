@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 import discord
 
+from core.box import container, disable
 from core.ui import build_embed
 
 from . import cosmetics, games, kitchen, pictures, ranks
@@ -12,6 +13,7 @@ CATEGORIES = {  # key: (label, description)
     "weapons": ("Weapons", "Hunting gear for !hunt"),
     "kitchen": ("Kitchen tools", "Upgrades for !cook"),
     "backgrounds": ("Rank backgrounds", "Custom backgrounds for !rank"),
+    "boards": ("Leaderboard backgrounds", "Backgrounds for !leaderboard"),
     "frames": ("Icon decorations", "Avatar frames for !rank and !leaderboard"),
 }
 PAGE_SIZE = 5
@@ -68,11 +70,9 @@ def kitchen_offers(wallet):
 
 
 def cosmetic_offers(wallet, kind):
-    catalog = cosmetics.BACKGROUNDS if kind == "backgrounds" else cosmetics.FRAMES
-    owned_field = "backgrounds" if kind == "backgrounds" else "frames"
-    active_field = "background" if kind == "backgrounds" else "frame"
-    owned = wallet.get(owned_field, ["default" if kind == "backgrounds" else "none"])
-    active = wallet.get(active_field, "default" if kind == "backgrounds" else "none")
+    catalog, owned_field, active_field, free = cosmetics.KINDS[kind]
+    owned = wallet.get(owned_field, [free])
+    active = wallet.get(active_field, free)
     for key, entry in catalog.items():
         name, desc, price = entry[0], entry[1], entry[2]
         if key == active:
@@ -88,6 +88,7 @@ def offers(wallet, category):
         "weapons": weapon_offers,
         "kitchen": kitchen_offers,
         "backgrounds": lambda w: cosmetic_offers(w, "backgrounds"),
+        "boards": lambda w: cosmetic_offers(w, "boards"),
         "frames": lambda w: cosmetic_offers(w, "frames"),
     }
     return {offer.key: offer for offer in makers[category](wallet)}
@@ -97,13 +98,17 @@ def purchase(wallets, guild_id, user_id, category, key):
     """Buy (and equip, for weapons/cosmetics). Raises EconomyError when refused."""
     if category == "weapons":
         wallets.arm(guild_id, user_id, key)
-    elif category in ("backgrounds", "frames"):
+    elif category in cosmetics.KINDS:
         wallets.buy_cosmetic(guild_id, user_id, category, key)
     else:
         wallets.buy(guild_id, user_id, key)
 
 
-class ShopView(discord.ui.View):
+TABS = {"weapons": "Weapons", "kitchen": "Kitchen", "backgrounds": "Rank cards",
+        "boards": "Leaderboard", "frames": "Frames"}  # button labels
+
+
+class ShopView(discord.ui.LayoutView):
     def __init__(self, bot, wallets, guild, owner_id, category="weapons"):
         super().__init__(timeout=180)
         self.bot, self.wallets, self.guild, self.owner_id = bot, wallets, guild, owner_id
@@ -123,45 +128,53 @@ class ShopView(discord.ui.View):
         self.page = min(max(self.page, 0), pages - 1)
         return everything[self.page * PAGE_SIZE:(self.page + 1) * PAGE_SIZE], pages
 
-    def refresh(self):
-        """Rebuild the menus and button from the wallet as it is now."""
+    def refresh(self, embed=None):
+        """Lay out the box from the wallet as it is now."""
         current = offers(self.wallet(), self.category)
         self.picked = current.get(self.picked.key) if self.picked else None
-        self.clear_items()
-
-        tabs = discord.ui.Select(row=0, options=[
-            discord.SelectOption(label=label, value=key, description=text, default=key == self.category)
-            for key, (label, text) in CATEGORIES.items()])
-        tabs.callback = self.change_category
-        self.add_item(tabs)
-
         shown, pages = self.shelf(current)
-        items = discord.ui.Select(row=1, placeholder="Choose an item", options=[
+
+        tabs = [self._button(TABS[key], self._category(key), active=key == self.category)
+                for key in CATEGORIES]
+        items = discord.ui.Select(placeholder="Choose an item", options=[
             discord.SelectOption(label=offer.name, value=offer.key, description=offer.status,
                                  default=self.picked is not None and offer.key == self.picked.key)
             for offer in shown])
         items.callback = self.choose_item
-        self.add_item(items)
+        rows = [[items]]
+        confirm = self.confirm_button()
+        if confirm:
+            rows.append([confirm])
 
+        self.clear_items()
+        self.add_item(container(embed or self.embed(), top=[tabs], bottom=rows))
         if pages > 1:
-            self.add_page_button("Previous", -1, self.page == 0)
-        self.add_confirm_button()
-        if pages > 1:
-            self.add_page_button("Next", 1, self.page == pages - 1)
+            self.add_item(discord.ui.ActionRow(
+                self._button("Previous", self._turn(-1), disabled=self.page == 0),
+                self._button("Next", self._turn(1), disabled=self.page == pages - 1)))
 
-    def add_page_button(self, label, step, disabled):
+    def _button(self, label, callback, active=False, disabled=False):
+        style = discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary
+        button = discord.ui.Button(label=label, style=style, disabled=disabled)
+        button.callback = callback
+        return button
+
+    def _turn(self, step):
         async def turn(interaction):
             self.page, self.picked = self.page + step, None
             await self.update(interaction)
+        return turn
 
-        button = discord.ui.Button(label=label, row=2, style=discord.ButtonStyle.secondary, disabled=disabled)
-        button.callback = turn
-        self.add_item(button)
+    def _category(self, key):
+        async def choose(interaction):
+            self.category, self.picked, self.page = key, None, 0
+            await self.update(interaction)
+        return choose
 
-    def add_confirm_button(self):
+    def confirm_button(self):
         offer = self.picked
         if offer is None:
-            return
+            return None
         short = offer.price - self.wallet()["balance"]
         if offer.action is None:
             label = offer.status
@@ -171,10 +184,10 @@ class ShopView(discord.ui.View):
             label = f"Need {short:,} more coins"
         else:
             label = f"Buy for {offer.price:,} coins"
-        button = discord.ui.Button(label=label, row=2, style=discord.ButtonStyle.success,
+        button = discord.ui.Button(label=label, style=discord.ButtonStyle.success,
                                    disabled=offer.action is None or short > 0)
         button.callback = self.confirm
-        self.add_item(button)
+        return button
 
     def embed(self, notice=None):
         lines = [notice, ""] if notice else []
@@ -184,7 +197,7 @@ class ShopView(discord.ui.View):
             mark = "› " if self.picked and offer.key == self.picked.key else ""
             price = kitchen.coins(offer.price) if offer.action == "buy" else offer.status
             name = offer.name
-            if self.category == "backgrounds" and offer.key in pictures.PICTURES:
+            if self.category in ("backgrounds", "boards") and offer.key in pictures.PICTURES:
                 name = f"[{name}]({pictures.page_url(offer.key)})"
             lines += [f"{mark}**{name}** | {price}", offer.detail, ""]
         if pages > 1:
@@ -193,18 +206,23 @@ class ShopView(discord.ui.View):
         return build_embed(self.bot, self.guild, title, "\n".join(lines).strip(), "brand")
 
     async def update(self, interaction, notice=None):
-        self.refresh()
         # Drawing a preview can take longer than Discord's 3 seconds, so acknowledge first.
         await interaction.response.defer()
+        self.refresh()
         embed, files = self.embed(notice), []
-        if self.picked and self.category in ("backgrounds", "frames"):
+        if self.picked and self.category in cosmetics.KINDS:
             files = [await self.preview(interaction.user)]
             embed.set_image(url="attachment://preview.png")
-        await interaction.edit_original_response(embed=embed, attachments=files, view=self)
+        self.refresh(embed)
+        await interaction.edit_original_response(attachments=files, view=self)
 
     async def preview(self, member):
-        """The buyer's own rank card wearing the picked item, with sample numbers."""
-        from commands.levels.cards import create_rank_card  # cards imports this package
+        """The buyer's own rank card (or leaderboard) wearing the picked item, with sample numbers."""
+        from commands.levels.cards import create_leaderboard_card, create_rank_card  # cards imports this package
+        if self.category == "boards":
+            image = await create_leaderboard_card(
+                self.guild, [(member.id, 250, 250)], 0, board=self.picked.key)
+            return discord.File(image, filename="preview.png")
         wallet = self.wallet()
         look = {"background": wallet.get("background", "default"), "frame": wallet.get("frame", "none")}
         look["background" if self.category == "backgrounds" else "frame"] = self.picked.key
@@ -216,10 +234,6 @@ class ShopView(discord.ui.View):
             return True
         await interaction.response.send_message("Open your own with `/shop`.", ephemeral=True)
         return False
-
-    async def change_category(self, interaction):
-        self.category, self.picked, self.page = interaction.data["values"][0], None, 0
-        await self.update(interaction)
 
     async def choose_item(self, interaction):
         self.picked = offers(self.wallet(), self.category)[interaction.data["values"][0]]
@@ -240,8 +254,9 @@ class ShopView(discord.ui.View):
         await self.update(interaction, f"{done}: **{offer.name}**.")
 
     async def on_timeout(self):
+        disable(self)
         if self.message:
             try:
-                await self.message.edit(view=None)
+                await self.message.edit(view=self)
             except discord.HTTPException:
                 pass

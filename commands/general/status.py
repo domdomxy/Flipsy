@@ -1,7 +1,8 @@
-"""A server's features on one panel: see what's on, switch it, and change its settings."""
+"""A server's features on one panel: an overview page, then a page to switch and set up each feature."""
 import discord
 from discord.ext import commands
 
+from core.box import NO_PINGS, container, disable
 from core.durations import format_duration, parse_duration
 from core.ui import build_embed
 
@@ -11,6 +12,7 @@ from ..voice.rooms import BOT_NEEDS, HUB_NAME
 
 MAX_TIMEOUT = 28 * 86400
 MAX_AGE = 365 * 86400
+ON, OFF = "\u2705", "\u274C"
 
 # key: (name, what it does, permission needed to change it: the same as its own commands)
 FEATURES = {
@@ -86,7 +88,7 @@ def format_duration_short(seconds):
     return f"{seconds}s"
 
 
-class StatusView(discord.ui.View):
+class StatusView(discord.ui.LayoutView):
     def __init__(self, bot, guild, owner_id):
         super().__init__(timeout=180)
         self.bot, self.guild, self.owner_id = bot, guild, owner_id
@@ -97,80 +99,106 @@ class StatusView(discord.ui.View):
     # ---- What is shown
 
     def embed(self):
+        """The text of the current page."""
         if self.selected is None:
-            embed = build_embed(self.bot, self.guild, "Server status",
-                                "Choose a feature below to change it.", "brand")
+            lines, running = [], 0
             for key, (name, _, _) in FEATURES.items():
                 on, detail = state(self.bot, self.guild, key)
-                embed.add_field(name=f"{name}: {'On' if on else 'Off'}",
-                                value=detail or "\u200b", inline=False)
-            return embed
-        name, about, permission = FEATURES[self.selected]
-        on, detail = state(self.bot, self.guild, self.selected)
-        embed = build_embed(self.bot, self.guild, f"{name}: {'On' if on else 'Off'}", about,
-                            "success" if on else "info")
-        if detail:
-            embed.add_field(name="Current settings", value=detail, inline=False)
-        if permission == "administrator":
-            embed.set_footer(text="Only administrators can change this.")
+                running += bool(on)
+                lines.append(f"{ON if on else OFF} **{name}**" + (f" · {detail}" if detail else ""))
+            embed = build_embed(self.bot, self.guild, "Server status",
+                                f"-# {running} of {len(FEATURES)} features on\n" + "\n".join(lines), "brand")
+        else:
+            name, about, permission = FEATURES[self.selected]
+            on, detail = state(self.bot, self.guild, self.selected)
+            text = about + (f"\n**Settings:** {detail}" if detail else "")
+            if permission == "administrator":
+                text += "\n-# Only administrators can change this."
+            embed = build_embed(self.bot, self.guild, f"{ON if on else OFF} {name}: {'On' if on else 'Off'}",
+                                text, "success" if on else "info")
+        pages = self.pages()
+        embed.set_footer(text=f"Page {pages.index(self.selected) + 1} of {len(pages)}")
         return embed
 
-    def button(self, label, style, callback, row=0):
-        item = discord.ui.Button(label=label, style=style, row=row)
+    @staticmethod
+    def pages():
+        return [None, *FEATURES]  # None is the overview
+
+    def button(self, label, style, callback, disabled=False):
+        item = discord.ui.Button(label=label, style=style, disabled=disabled)
         item.callback = callback
-        self.add_item(item)
+        return item
 
     def menu(self, item, callback):
         async def chosen(interaction):
             if await self.allowed(interaction, self.selected):
                 await callback(interaction, item.values[0])
         item.callback = chosen
-        self.add_item(item)
+        return item
+
+    def turn_to(self, key):
+        async def turn(interaction):
+            self.selected = key
+            await self.show(interaction)
+        return turn
 
     def refresh(self):
-        self.clear_items()
+        """Lay out the current page: its text, its controls, and the page buttons under the box."""
         key = self.selected
-        if key is None:
-            menu = discord.ui.Select(placeholder="Choose a feature", options=[
-                discord.SelectOption(label=name, value=value, description=about)
-                for value, (name, about, _) in FEATURES.items()])
+        jump = discord.ui.Select(placeholder="Jump to a feature", options=[
+            discord.SelectOption(label="Overview", value="overview", default=key is None),
+            *(discord.SelectOption(label=name, value=value, description=about, default=value == key)
+              for value, (name, about, _) in FEATURES.items())])
 
-            async def open_feature(interaction):
-                self.selected = menu.values[0]
-                await self.show(interaction)
-            menu.callback = open_feature
-            self.add_item(menu)
-            return
+        async def jumped(interaction):
+            await self.turn_to(None if jump.values[0] == "overview" else jump.values[0])(interaction)
+        jump.callback = jumped
 
-        on, _ = state(self.bot, self.guild, key)
+        rows = [[jump]]
+        if key is not None:
+            rows += self.controls(key)
+
+        pages = self.pages()
+        index = pages.index(key)
         secondary = discord.ButtonStyle.secondary
-        self.button("Back", secondary, self.back)
+        self.clear_items()
+        self.add_item(container(self.embed(), bottom=rows))
+        self.add_item(discord.ui.ActionRow(
+            self.button("Previous", secondary, self.turn_to(pages[max(0, index - 1)]), index == 0),
+            self.button("Next", secondary, self.turn_to(pages[min(len(pages) - 1, index + 1)]),
+                        index == len(pages) - 1)))
+
+    def controls(self, key):
+        """The rows of buttons and menus for one feature."""
+        on, _ = state(self.bot, self.guild, key)
+        buttons, rows = [], []
         if on:
-            self.button("Turn off", discord.ButtonStyle.danger, self.turn_off)
+            buttons.append(self.button("Turn off", discord.ButtonStyle.danger, self.turn_off))
         elif key in ("antispam", "antiraid", "voice", "levels"):
-            self.button("Turn on", discord.ButtonStyle.success, self.turn_on)
+            buttons.append(self.button("Turn on", discord.ButtonStyle.success, self.turn_on))
         if key in ("antispam", "antiraid"):
-            self.button("Settings", discord.ButtonStyle.primary, self.open_form)
+            buttons.append(self.button("Settings", discord.ButtonStyle.primary, self.open_form))
+        if buttons:
+            rows.append(buttons)
 
         text, voice = [discord.ChannelType.text], [discord.ChannelType.voice]
         if key == "voice":
-            self.menu(discord.ui.ChannelSelect(
-                placeholder="Use an existing voice channel", channel_types=voice, row=1), self.set_hub)
+            rows.append([self.menu(discord.ui.ChannelSelect(
+                placeholder="Use an existing voice channel", channel_types=voice), self.set_hub)])
         elif key == "modlog":
-            for row, shows, label in ((1, "public", "Add a public log channel (punishments)"),
-                                      (2, "private", "Add a private log channel (everything else)"),
-                                      (3, "all", "Add a channel that gets everything")):
+            for shows, label in (("public", "Add a public log channel (punishments)"),
+                                 ("private", "Add a private log channel (everything else)"),
+                                 ("all", "Add a channel that gets everything")):
                 async def add(interaction, channel, shows=shows):
                     await self.add_log(interaction, channel, shows)
-                self.menu(discord.ui.ChannelSelect(
-                    placeholder=label, channel_types=text, row=row), add)
+                rows.append([self.menu(discord.ui.ChannelSelect(placeholder=label, channel_types=text), add)])
         elif key == "tickets":
-            self.menu(discord.ui.RoleSelect(
-                placeholder="Staff role (posts the ticket button here)", row=1), self.set_staff)
+            rows.append([self.menu(discord.ui.RoleSelect(
+                placeholder="Staff role (posts the ticket button here)"), self.set_staff)])
             if on:
-                self.menu(discord.ui.ChannelSelect(
-                    placeholder="Private channel for transcripts", channel_types=text, row=2),
-                    self.set_transcripts)
+                rows.append([self.menu(discord.ui.ChannelSelect(
+                    placeholder="Private channel for transcripts", channel_types=text), self.set_transcripts)])
+        return rows
 
     # ---- Who may press
 
@@ -203,19 +231,15 @@ class StatusView(discord.ui.View):
     async def show(self, interaction):
         self.refresh()
         if interaction.response.is_done():
-            await interaction.edit_original_response(embed=self.embed(), view=self)
+            await interaction.edit_original_response(view=self, allowed_mentions=NO_PINGS)
         else:
-            await interaction.response.edit_message(embed=self.embed(), view=self)
+            await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
 
     async def changed(self, interaction, key, what):
         await self.show(interaction)
         if key in ("antispam", "antiraid"):  # their commands are logged, so the panel is too
             name = FEATURES[key][0]
             await post_log(self.bot, self.guild, key, f"{name} {what}", moderator=interaction.user)
-
-    async def back(self, interaction):
-        self.selected = None
-        await self.show(interaction)
 
     async def open_form(self, interaction):
         if await self.allowed(interaction, self.selected):
@@ -332,9 +356,10 @@ class StatusView(discord.ui.View):
         await self.changed(interaction, "tickets", "changed")
 
     async def on_timeout(self):
+        disable(self)
         if self.message:
             try:
-                await self.message.edit(view=None)
+                await self.message.edit(view=self, allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
 
@@ -349,7 +374,7 @@ class Status(commands.Cog):
     @commands.has_guild_permissions(manage_guild=True)
     async def status(self, ctx):
         view = StatusView(self.bot, ctx.guild, ctx.author.id)
-        view.message = await ctx.send(embed=view.embed(), view=view)
+        view.message = await ctx.send(view=view, allowed_mentions=NO_PINGS)
 
 
 async def setup(bot):

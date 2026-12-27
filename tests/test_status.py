@@ -26,7 +26,8 @@ class StatusTests(unittest.TestCase):
             guild = MagicMock()
             guild.get_channel.return_value = None
             view = StatusView(bot, guild, 1)
-            self.assertEqual(len(view.embed().fields), len(FEATURES))
+            for name, _, _ in FEATURES.values():
+                self.assertIn(f"**{name}**", view.embed().description)
             for key in FEATURES:
                 view.selected = key
                 view.refresh()

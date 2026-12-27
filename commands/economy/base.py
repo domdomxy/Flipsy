@@ -64,7 +64,7 @@ class EconomyCog(commands.Cog):
         bot = getattr(self, "bot", None)
         tasks_cog = bot.get_cog("Tasks") if bot else None
         if tasks_cog is not None and hasattr(tasks_cog, "record"):
-            tasks_cog.record(ctx.author.id, action, amount)
+            tasks_cog.record(ctx.author.id, action, amount, channel=ctx.channel)
 
     async def schedule_reminder(self, ctx, command, ready_at, message=None):
         bot = getattr(self, "bot", None)

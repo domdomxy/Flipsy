@@ -64,7 +64,8 @@ class Wallets:
         wallet = {"balance": 0, "daily_at": 0, "streak": 0, "cooked_at": 0, "delivered_at": 0, "goal_day": 0, "goal_count": 0, "weapon": "slingshot",
                   "weapons": ["slingshot"], "trophies": {}, "hunted_at": 0, "uses": {}, "dishes": [], "upgrades": {}, "xp": 0,
                   "hunt_area": None, "kitchen": None, "deliver_place": None,
-                  "backgrounds": ["default"], "background": "default", "frames": ["none"], "frame": "none"}
+                  "backgrounds": ["default"], "background": "default", "frames": ["none"], "frame": "none",
+                  "boards": ["default"], "board": "default"}
         if row:
             wallet.update(json.loads(row[1]), balance=row[0])
         return wallet
@@ -291,13 +292,11 @@ class Wallets:
         self._run("INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)", GLOBAL, user_id, version)
 
     def buy_cosmetic(self, guild_id, user_id, kind, key):
-        """Buy or equip a rank card background or icon decoration."""
-        catalog = cosmetics.BACKGROUNDS if kind == "backgrounds" else cosmetics.FRAMES
-        owned_field = "backgrounds" if kind == "backgrounds" else "frames"
-        active_field = "background" if kind == "backgrounds" else "frame"
+        """Buy or equip a background (rank card or leaderboard) or icon decoration."""
+        catalog, owned_field, active_field, free = cosmetics.KINDS[kind]
 
         def action(db, wallet):
-            owned = wallet.setdefault(owned_field, ["default" if kind == "backgrounds" else "none"])
+            owned = wallet.setdefault(owned_field, [free])
             name = catalog[key][0]
             price = catalog[key][2]
             if key in owned:

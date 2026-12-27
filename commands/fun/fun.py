@@ -29,11 +29,11 @@ ACTION_VERBS = {
 }
 
 
-def record_task(client, user_id, action):
+def record_task(client, user_id, action, channel):
     """Count a fun activity towards the person's tasks."""
     tasks = client.get_cog("Tasks")
     if tasks:
-        tasks.record(user_id, action)
+        tasks.record(user_id, action, channel=channel)
 
 
 class FunStore:
@@ -229,7 +229,7 @@ class RpsView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=self)
         for player in (self.challenger, self.opponent):
-            record_task(interaction.client, player.id, "rps")
+            record_task(interaction.client, player.id, "rps", interaction.channel)
 
     @discord.ui.button(label="Rock", style=discord.ButtonStyle.secondary)
     async def rock(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -297,7 +297,7 @@ class DuelView(discord.ui.View):
         )
         await interaction.response.edit_message(embed=embed, view=self)
         for fighter in fighters:
-            record_task(interaction.client, fighter.id, "duel")
+            record_task(interaction.client, fighter.id, "duel", interaction.channel)
 
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -364,7 +364,7 @@ class Fun(commands.Cog):
             embed.set_thumbnail(url=member.display_avatar.url)
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
         if member.id != ctx.author.id and not member.bot:
-            record_task(self.bot, ctx.author.id, "social")
+            record_task(self.bot, ctx.author.id, "social", ctx.channel)
 
     async def _send_quip(self, ctx, member: discord.Member, key: str, lines, self_line: str, gif_category: str):
         if member.id == ctx.author.id:
@@ -378,7 +378,7 @@ class Fun(commands.Cog):
             embed.set_image(url=gif)
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
         if member.id != ctx.author.id and not member.bot:
-            record_task(self.bot, ctx.author.id, "social")
+            record_task(self.bot, ctx.author.id, "social", ctx.channel)
 
     @commands.hybrid_command(name="hug", **meta("hug"))
     @app_commands.describe(member="Who you want to hug")
@@ -474,7 +474,7 @@ class Fun(commands.Cog):
         if gif:
             embed.set_image(url=gif)
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-        record_task(self.bot, ctx.author.id, "match")
+        record_task(self.bot, ctx.author.id, "match", ctx.channel)
 
     @commands.hybrid_command(name="vibecheck", **meta("vibecheck"))
     @app_commands.describe(member="Member to vibe-check (defaults to you)")
@@ -503,7 +503,7 @@ class Fun(commands.Cog):
         else:
             embed.set_thumbnail(url=target.display_avatar.url)
         await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[target]))
-        record_task(self.bot, ctx.author.id, "match")
+        record_task(self.bot, ctx.author.id, "match", ctx.channel)
 
     @commands.hybrid_command(name="rps", **meta("rps"))
     @app_commands.describe(member="Who you want to challenge")

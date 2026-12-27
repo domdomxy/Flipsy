@@ -9,7 +9,7 @@ SHELVES = {
     "weapons": ("Weapons", "What you hunt with"),
     "trophies": ("Trophies", "Animals you've caught"),
     "tools": ("Kitchen tools", "Upgrades for your stall"),
-    "looks": ("Cosmetics", "Rank card backgrounds and frames"),
+    "looks": ("Cosmetics", "Backgrounds and frames"),
     "dishes": ("Dishes", "Recipes you've cooked"),
 }
 
@@ -33,6 +33,7 @@ def items(wallet, shelf):
     if shelf == "looks":
         rows = []
         for label, catalog, owned, active in (("Background", cosmetics.BACKGROUNDS, "backgrounds", "background"),
+                                              ("Leaderboard", cosmetics.BOARDS, "boards", "board"),
                                               ("Frame", cosmetics.FRAMES, "frames", "frame")):
             for key in wallet[owned]:
                 if key in catalog and key not in ("default", "none"):

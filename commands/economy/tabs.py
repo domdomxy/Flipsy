@@ -1,39 +1,49 @@
-"""A message with a menu that switches between pages, and arrows for long ones."""
+"""A box with buttons that switch between pages, and arrows under it for long ones."""
 import discord
 
+from core.box import NO_PINGS, container, disable
 
-class TabView(discord.ui.View):
+
+class TabView(discord.ui.LayoutView):
     def __init__(self, owner_id, tabs, render, selected):
         """tabs: {key: (label, description)}. render(key) returns an embed, or a list of pages."""
         super().__init__(timeout=180)
-        self.owner_id, self.render, self.message = owner_id, render, None
+        self.owner_id, self.tabs, self.render, self.message = owner_id, tabs, render, None
         self.selected, self.page = selected, 0
-        self.menu = discord.ui.Select(row=0, options=[
-            discord.SelectOption(label=label, value=key, description=text, default=key == selected)
-            for key, (label, text) in tabs.items()])
-        self.menu.callback = self.switch
-        self.previous = discord.ui.Button(label="Previous", row=1)
-        self.previous.callback = self.go_back
-        self.next = discord.ui.Button(label="Next", row=1)
-        self.next.callback = self.go_on
+        self.draw()
 
-    def current(self):
-        """The embed to show now, with the controls set to match it."""
+    def _button(self, label, callback, active=False, disabled=False):
+        style = discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary
+        button = discord.ui.Button(label=label, style=style, disabled=disabled)
+        button.callback = callback
+        return button
+
+    def _chooser(self, key, page=0):
+        async def choose(interaction):
+            self.selected, self.page = key, page
+            self.draw()
+            await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
+        return choose
+
+    def draw(self):
+        """Lay out the box for the current page."""
         pages = self.render(self.selected)
         if not isinstance(pages, list):
             pages = [pages]
         self.page = max(0, min(self.page, len(pages) - 1))
         embed = pages[self.page]
-        self.clear_items()
-        self.add_item(self.menu)
         if len(pages) > 1:
             embed.set_footer(text=f"Page {self.page + 1} of {len(pages)}")
-            embed.timestamp = None
-            self.previous.disabled = self.page == 0
-            self.next.disabled = self.page == len(pages) - 1
-            self.add_item(self.previous)
-            self.add_item(self.next)
-        return embed
+
+        tabs = [self._button(label, self._chooser(key), active=key == self.selected)
+                for key, (label, _) in self.tabs.items()]
+        self.clear_items()
+        self.add_item(container(embed, top=[tabs]))
+        if len(pages) > 1:
+            self.add_item(discord.ui.ActionRow(
+                self._button("Previous", self._chooser(self.selected, self.page - 1), disabled=self.page == 0),
+                self._button("Next", self._chooser(self.selected, self.page + 1),
+                             disabled=self.page == len(pages) - 1)))
 
     async def interaction_check(self, interaction):
         if interaction.user.id == self.owner_id:
@@ -41,32 +51,15 @@ class TabView(discord.ui.View):
         await interaction.response.send_message("Run the command yourself to browse.", ephemeral=True)
         return False
 
-    async def show(self, interaction):
-        embed = self.current()
-        await interaction.response.edit_message(embed=embed, view=self)
-
-    async def switch(self, interaction):
-        self.selected, self.page = interaction.data["values"][0], 0
-        for option in self.menu.options:
-            option.default = option.value == self.selected
-        await self.show(interaction)
-
-    async def go_back(self, interaction):
-        self.page -= 1
-        await self.show(interaction)
-
-    async def go_on(self, interaction):
-        self.page += 1
-        await self.show(interaction)
-
     async def on_timeout(self):
+        disable(self)
         if self.message:
             try:
-                await self.message.edit(view=None)
+                await self.message.edit(view=self, allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
 
 
 async def send_tabs(ctx, tabs, render, selected):
     view = TabView(ctx.author.id, tabs, render, selected)
-    view.message = await ctx.send(embed=view.current(), view=view)
+    view.message = await ctx.send(view=view, allowed_mentions=NO_PINGS)

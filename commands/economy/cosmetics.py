@@ -1,4 +1,4 @@
-"""Purchasable rank card backgrounds and avatar icon decorations."""
+"""Purchasable rank card backgrounds, leaderboard backgrounds and avatar icon decorations."""
 
 # key: (name, description, price, (top_left_rgb, bottom_right_rgb), pattern)
 BACKGROUNDS = {
@@ -25,6 +25,19 @@ BACKGROUNDS = {
     "starry": ("The Starry Night", "Van Gogh's swirling sky", 10000, ((30, 50, 100), (16, 22, 48)), "image"),
 }
 
+# Leaderboard backgrounds, all pictures (see pictures.py). key: (name, description, price)
+BOARDS = {
+    "default": ("Night Glow", "The standard leaderboard", 0),
+    "aurora": ("Northern Lights", "An aurora over an Alaskan lake", 5000),
+    "lilies": ("Water Lilies", "Monet's pond, painted in 1906", 6000),
+    "wave": ("The Great Wave", "Hokusai's famous woodblock print", 6000),
+    "bluemarble": ("Blue Marble", "The whole Earth, seen from Apollo 17", 7000),
+    "fuji": ("Red Fuji", "Hokusai's mountain on a clear morning", 7000),
+    "spiral": ("Spiral Galaxy", "Hubble's portrait of NGC 4414", 8000),
+    "cliffs": ("Cosmic Cliffs", "Webb's view of the Carina Nebula", 9000),
+    "starry": ("The Starry Night", "Van Gogh's swirling sky", 10000),
+}
+
 # key: (name, description, price)
 FRAMES = {
     "none": ("No Decoration", "Clean circular avatar", 0),
@@ -39,4 +52,11 @@ FRAMES = {
     "cat_ears": ("Cat Ears", "Soft ears on top of your icon", 4000),
     "sakura": ("Sakura", "A ring of cherry blossoms", 4500),
     "halo": ("Halo", "A golden halo and a soft white glow", 5000),
+}
+
+# shop category: (catalog, wallet field of owned keys, wallet field of the equipped key, free key)
+KINDS = {
+    "backgrounds": (BACKGROUNDS, "backgrounds", "background", "default"),
+    "boards": (BOARDS, "boards", "board", "default"),
+    "frames": (FRAMES, "frames", "frame", "none"),
 }

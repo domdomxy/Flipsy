@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from commands.economy import pictures
 from commands.economy import ranks as econ_ranks
-from commands.economy.cosmetics import BACKGROUNDS, FRAMES
+from commands.economy.cosmetics import BACKGROUNDS, BOARDS, FRAMES
 
 from . import frames
 from .progression import calculate_level, progress_for
@@ -315,13 +315,26 @@ async def create_rank_card(member, level, current_xp, needed_xp, standings, back
 
 # ---- Leaderboard card
 
-HEADER = 96
+TOP = 12
 ROW = 72
 
 
-def _backdrop(card):
-    """The leaderboard's own background: a night gradient with soft pools of colour."""
-    width, height = card.image.size
+def _picture_backdrop(key, size):
+    """A bought leaderboard picture, darkened so the text stays readable. None if unavailable."""
+    if key not in BOARDS or key not in pictures.PICTURES:
+        return None
+    try:
+        with Image.open(pictures.path(key)) as source:
+            picture = ImageOps.fit(source.convert("RGBA"), size, Image.Resampling.LANCZOS,
+                                   centering=(0.5, pictures.PICTURES[key][1]))
+    except OSError:  # not downloaded: keep the standard background
+        return None
+    return Image.alpha_composite(picture, Image.new("RGBA", size, (10, 12, 20, 70)))
+
+
+def _night_backdrop(size):
+    """The standard background: a night gradient with soft pools of colour."""
+    width, height = size
     ramp = Image.new("RGBA", (1, height))
     top, bottom = (34, 32, 66), (16, 20, 34)
     for y in range(height):
@@ -335,28 +348,30 @@ def _backdrop(card):
         cx, cy, reach = x * width, y * height, radius * DRAW_SCALE
         draw.ellipse((cx - reach, cy - reach, cx + reach, cy + reach), fill=color)
     panel = Image.alpha_composite(panel, glows.filter(ImageFilter.GaussianBlur(70 * DRAW_SCALE)))
+    return panel
+
+
+def _backdrop(card, board="default"):
+    width, height = card.image.size
+    panel = _picture_backdrop(board, (width, height)) or _night_backdrop((width, height))
     mask = Image.new("L", (width, height), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=22 * DRAW_SCALE, fill=255)
     card.image.paste(panel, (0, 0), mask)
 
 
-def _draw_board(title, unit, rows, page, page_count, first_place, empty):
+def _draw_board(rows, first_place, empty, board="default"):
     """rows: (name, avatar, amount, level label, level, progress, frame, background)."""
-    height = HEADER + (len(rows) * ROW + 8 if rows else 112)
+    height = TOP + (len(rows) * ROW + 4 if rows else 112)
     card = Canvas(WIDTH, height, background=False)
-    _backdrop(card)
-    card.glass((12, 12, 588, HEADER - 10), 18, shade=70)
-    card.text((32, 49), title, 32, bold=True, anchor="lm")
-    note = f"{unit} · page {page + 1} of {page_count}" if page_count > 1 else unit
-    card.text((568, 49), note, 20, MUTED_THEMED, True, "rm")
+    _backdrop(card, board)
 
     if not rows:
-        card.glass((12, HEADER, 588, HEADER + 100), 18)
-        card.text((300, HEADER + 32), empty[0], 28, bold=True, anchor="mm")
-        card.text((300, HEADER + 70), empty[1], 20, MUTED_THEMED, anchor="mm")
+        card.glass((12, TOP, 588, TOP + 100), 18)
+        card.text((300, TOP + 32), empty[0], 28, bold=True, anchor="mm")
+        card.text((300, TOP + 70), empty[1], 20, MUTED_THEMED, anchor="mm")
 
     for index, (name, avatar, amount, label, level, progress, frame, background) in enumerate(rows):
-        top = HEADER + index * ROW
+        top = TOP + index * ROW
         middle, place = top + 32, first_place + index
         medal = MEDALS.get(place)
         box = (12, top, 588, top + 64)
@@ -382,23 +397,19 @@ def _draw_board(title, unit, rows, page, page_count, first_place, empty):
     return card.to_png()
 
 
-TITLES = {"weekly": "This week", "monthly": "This month", "overall": "All time"}
-
-
-def _draw_leaderboard(entries, page, page_count, first_place, period="overall"):
+def _draw_leaderboard(entries, first_place, board="default"):
     rows = []
     for name, avatar, xp, total_xp, frame, background in entries:
         level = calculate_level(total_xp)
         current, needed = progress_for(total_xp, level)
         rows.append((name, avatar, xp, "Level", level, current / needed, frame, background))
-    return _draw_board(TITLES[period], "XP", rows, page, page_count, first_place,
-                       ("No rankings yet", "Send a message to earn your first XP."))
+    return _draw_board(rows, first_place, ("No rankings yet", "Send a message to earn your first XP."), board)
 
 
-async def create_leaderboard_card(guild, rows, page, total_members, page_size=10, period="overall", frames=None,
-                                  backgrounds=None):
+async def create_leaderboard_card(guild, rows, page, page_size=10, frames=None, backgrounds=None,
+                                  board="default"):
     frames, backgrounds = frames or {}, backgrounds or {}
-    await pictures.ensure(*backgrounds.values())
+    await pictures.ensure(board, *backgrounds.values())
     members = [guild.get_member(user_id) for user_id, _, _ in rows]
     avatars = await asyncio.gather(*(_avatar_data(member) for member in members))
     entries = [
@@ -406,25 +417,22 @@ async def create_leaderboard_card(guild, rows, page, total_members, page_size=10
          backgrounds.get(user_id, "default"))
         for member, avatar, (user_id, xp, total_xp) in zip(members, avatars, rows)
     ]
-    page_count = max(1, -(-total_members // page_size))
-    return await asyncio.to_thread(
-        _draw_leaderboard, entries, page, page_count, page * page_size + 1, period)
+    return await asyncio.to_thread(_draw_leaderboard, entries, page * page_size + 1, board)
 
 
-def _draw_economy_leaderboard(entries, page, page_count, first_place, by="coins"):
+def _draw_economy_leaderboard(entries, first_place, board="default"):
     rows = []
     for name, avatar, amount, econ_xp, frame, background in entries:
         level, into, takes = econ_ranks.progress(econ_xp)
         rows.append((name, avatar, amount, "Econ level", level, into / takes, frame, background))
-    title, unit = ("Richest stalls", "Noodles") if by == "coins" else ("Economy levels", "XP")
-    return _draw_board(title, unit, rows, page, page_count, first_place,
-                       ("No economy data yet", "Use /daily or /cook to earn your first noodles."))
+    return _draw_board(rows, first_place,
+                       ("No economy data yet", "Use /daily or /cook to earn your first noodles."), board)
 
 
-async def create_economy_leaderboard_card(guild, rows, page, total_members, page_size=10, by="coins", frames=None,
-                                          backgrounds=None):
+async def create_economy_leaderboard_card(guild, rows, page, page_size=10, frames=None, backgrounds=None,
+                                          board="default"):
     frames, backgrounds = frames or {}, backgrounds or {}
-    await pictures.ensure(*backgrounds.values())
+    await pictures.ensure(board, *backgrounds.values())
     members = [guild.get_member(user_id) for user_id, _, _ in rows]
     avatars = await asyncio.gather(*(_avatar_data(member) for member in members))
     entries = [
@@ -432,6 +440,4 @@ async def create_economy_leaderboard_card(guild, rows, page, total_members, page
          backgrounds.get(user_id, "default"))
         for member, avatar, (user_id, amount, econ_xp) in zip(members, avatars, rows)
     ]
-    page_count = max(1, -(-total_members // page_size))
-    return await asyncio.to_thread(
-        _draw_economy_leaderboard, entries, page, page_count, page * page_size + 1, by)
+    return await asyncio.to_thread(_draw_economy_leaderboard, entries, page * page_size + 1, board)
