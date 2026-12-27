@@ -44,7 +44,7 @@ class ShopPageTests(unittest.TestCase):
                 while True:
                     view.refresh()
                     children = list(view.walk_children())
-                    menu = next(c for c in children if hasattr(c, "options"))
+                    menu = next(c for c in children if getattr(c, "placeholder", None) == "Choose an item")
                     seen += [option.value for option in menu.options]
                     next_button = next(c for c in children if getattr(c, "label", None) == "Next")
                     if next_button.disabled:

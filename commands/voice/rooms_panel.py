@@ -36,20 +36,20 @@ class RoomPanel(discord.ui.View):
     async def unlock(self, interaction, button):
         await self.cog.press(interaction, self.cog.set_locked, False)
 
-    @discord.ui.button(label="Hide", emoji="🙈", custom_id="room:hide")
+    @discord.ui.button(label="Hide", emoji="🙈", custom_id="room:hide", row=1)
     async def hide(self, interaction, button):
         await self.cog.press(interaction, self.cog.set_hidden, True)
 
-    @discord.ui.button(label="Show", emoji="👀", custom_id="room:show")
+    @discord.ui.button(label="Show", emoji="👀", custom_id="room:show", row=1)
     async def show(self, interaction, button):
         await self.cog.press(interaction, self.cog.set_hidden, False)
 
-    @discord.ui.button(label="Rename", emoji="✏️", custom_id="room:name", row=1)
+    @discord.ui.button(label="Rename", emoji="✏️", custom_id="room:name", row=2)
     async def rename(self, interaction, button):
         await interaction.response.send_modal(
             ValueModal(self.cog, "Rename your channel", "New name", self.cog.rename, 100))
 
-    @discord.ui.button(label="Limit", emoji="👥", custom_id="room:limit", row=1)
+    @discord.ui.button(label="Limit", emoji="👥", custom_id="room:limit", row=2)
     async def limit(self, interaction, button):
         await interaction.response.send_modal(
             ValueModal(self.cog, "Member limit", "0 to 99 (0 = no limit)", self.cog.set_limit, 2))

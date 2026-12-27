@@ -278,4 +278,6 @@ Lockdown needs Administrator to use, and the bot needs Manage Roles plus the per
 - `!warn @member reason` records a warning and messages the member. `!warnings @member` lists them; `!warnings remove <number>` and `!warnings clear @member` delete them. Needs **Moderate Members**.
 - `!remind 2h text` sends the reminder later, in the same channel or by DM. `!remind list` and `!remind cancel <number>` manage them.
 - Claiming every task on a daily, weekly or monthly list pays a one-time bonus.
-- `!gift` and `!take` are bot-owner prefix commands only.
+- `gift` and `take` are for the bot owner only.
+
+- Starting a `pot` needs **Manage Messages**, **Manage Server** or **Timeout Members**. Anyone can join one.

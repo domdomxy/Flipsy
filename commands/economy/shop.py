@@ -134,8 +134,7 @@ class ShopView(discord.ui.LayoutView):
         self.picked = current.get(self.picked.key) if self.picked else None
         shown, pages = self.shelf(current)
 
-        tabs = [self._button(TABS[key], self._category(key), active=key == self.category)
-                for key in CATEGORIES]
+        tabs = [self.category_menu()]
         items = discord.ui.Select(placeholder="Choose an item", options=[
             discord.SelectOption(label=offer.name, value=offer.key, description=offer.status,
                                  default=self.picked is not None and offer.key == self.picked.key)
@@ -165,11 +164,15 @@ class ShopView(discord.ui.LayoutView):
             await self.update(interaction)
         return turn
 
-    def _category(self, key):
+    def category_menu(self):
+        menu = discord.ui.Select(options=[
+            discord.SelectOption(label=TABS[key], value=key, default=key == self.category) for key in CATEGORIES])
+
         async def choose(interaction):
-            self.category, self.picked, self.page = key, None, 0
+            self.category, self.picked, self.page = menu.values[0], None, 0
             await self.update(interaction)
-        return choose
+        menu.callback = choose
+        return menu
 
     def confirm_button(self):
         offer = self.picked

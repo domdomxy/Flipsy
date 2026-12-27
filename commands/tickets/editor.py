@@ -88,11 +88,11 @@ class PanelEditor(Editor):
         else:
             self.button("Edit category", PRIMARY, self.edit_category)
             self.button("Appearance", PRIMARY, self.style)
-            self.button("Remove", DANGER, self.ask_remove)
-            self.button("Back to panel", SECONDARY, self.back)
+            self.button("Remove", DANGER, self.ask_remove, row=1)
+            self.button("Back to panel", SECONDARY, self.back, row=1)
         if topics:
             menu = topic_menu(topics, "Edit a category")
-            menu.row = 1
+            menu.row = 2
             for option in menu.options:
                 option.default = option.value == str(self.selected)
 

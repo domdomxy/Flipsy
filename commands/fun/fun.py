@@ -219,7 +219,7 @@ class RpsView(discord.ui.View):
         self.stop()
 
         embed = discord.Embed(
-            title="Rock Paper Scissors — Result",
+            title="Rock Paper Scissors: Result",
             description=(
                 f"{self.challenger.mention}: **{RPS_CHOICES[p1]}**\n"
                 f"{self.opponent.mention}: **{RPS_CHOICES[p2]}**\n\n"
@@ -285,7 +285,7 @@ class DuelView(discord.ui.View):
             turn += 1
 
         if hp[self.challenger.id] == hp[self.opponent.id]:
-            winner_line = "Both fighters collapsed into a pile of noodles — it's a draw!"
+            winner_line = "Both fighters collapsed into a pile of noodles. It's a draw!"
         else:
             winner = self.challenger if hp[self.challenger.id] > hp[self.opponent.id] else self.opponent
             winner_line = f"**{winner.mention}** wins the noodle duel!"
@@ -438,7 +438,7 @@ class Fun(commands.Cog):
     async def compliment(self, ctx, member: discord.Member):
         await self._send_quip(
             ctx, member, "compliment", COMPLIMENTS,
-            "{target}, you're doing great today — keep it up!",
+            "{target}, you're doing great today, keep it up!",
             "smile",
         )
 
@@ -483,13 +483,13 @@ class Fun(commands.Cog):
         target = member or ctx.author
         score = random.randint(0, 100)
         if score >= 80:
-            status = "Immaculate — radiating pure main-character energy."
+            status = "Immaculate, radiating pure main-character energy."
         elif score >= 50:
-            status = "Pretty chill — cruising smoothly."
+            status = "Pretty chill, cruising smoothly."
         elif score >= 25:
-            status = "A little crusty — needs snacks and a nap."
+            status = "A little crusty, needs snacks and a nap."
         else:
-            status = "Vibe emergency — deploy emergency noodles immediately!"
+            status = "Vibe emergency! Deploy emergency noodles immediately!"
 
         embed = make_embed(
             ctx,

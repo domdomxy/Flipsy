@@ -112,11 +112,11 @@ class BlacklistView(discord.ui.View):
         self.page += 1
         await self.update(interaction)
 
-    @discord.ui.button(label="Search", style=discord.ButtonStyle.primary, row=1)
+    @discord.ui.button(label="Search", style=discord.ButtonStyle.primary, row=2)
     async def open_search(self, interaction, button):
         await interaction.response.send_modal(SearchForm(self))
 
-    @discord.ui.button(label="Clear search", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="Clear search", style=discord.ButtonStyle.secondary, row=2)
     async def clear_search(self, interaction, button):
         self.search, self.page = "", 0
         await self.update(interaction)

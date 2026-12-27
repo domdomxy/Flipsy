@@ -160,9 +160,9 @@ class ServersView(discord.ui.View):
             for key, (label, _) in FILTERS.items()], self.choose_filter, 2)
         self.add_button("Previous", plain, self.previous_page, self.page == 0, row=3)
         self.add_button("Next", plain, self.next_page, self.page == last_page, row=3)
-        self.add_button("Search", discord.ButtonStyle.primary, self.open_search, row=3)
+        self.add_button("Search", discord.ButtonStyle.primary, self.open_search, row=4)
         if self.search:
-            self.add_button("Clear search", plain, self.clear_search, row=3)
+            self.add_button("Clear search", plain, self.clear_search, row=4)
 
     # ---- Screens
 

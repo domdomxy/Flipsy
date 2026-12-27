@@ -5,7 +5,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.ui import make_embed, reply
+from core.box import box, disable
+from core.ui import COLORS, make_embed, reply
 
 from ..catalog import CATEGORIES, meta
 
@@ -24,17 +25,71 @@ def _format_cooldown(cooldown):
     return f"{uses} every {span}"
 
 
+ABOUT = {
+    "moderation": "Keep the server in order", "utility": "Handy tools", "fun": "Games and reactions",
+    "economy": "Noodles, cooking and games", "levels": "XP and ranks", "music": "Play songs",
+    "voice": "Voice rooms and speech", "tickets": "Private support", "general": "Info about the bot and server",
+}
+
+
+class HelpView(discord.ui.LayoutView):
+    """The command guide: a short front page, and a menu to open one category."""
+
+    def __init__(self, cog, owner_id, prefix, category=None):
+        super().__init__(timeout=180)
+        self.cog, self.owner_id, self.prefix, self.category = cog, owner_id, prefix, category
+        self.message = None
+        self.draw()
+
+    def text(self):
+        if self.category is None:
+            lines = "\n".join(f"**{name.title()}** · {ABOUT[name]}" for name in CATEGORIES)
+            return (f"### Command guide\n-# Prefix `{self.prefix}`, or use `/`\n{lines}\n"
+                    f"-# `{self.prefix}help <command>` explains one command.")
+        lines = [f"`{command.name}` {command.description or command.short_doc}"
+                 for command in self.cog.listed(self.category)]
+        return (f"### {self.category.title()} commands\n" + "\n".join(lines or ["No commands"]))[:3900]
+
+    def draw(self):
+        menu = discord.ui.Select(options=[
+            discord.SelectOption(label="Overview", value="overview", default=self.category is None),
+            *(discord.SelectOption(label=name.title(), value=name, description=ABOUT[name],
+                                   default=name == self.category) for name in CATEGORIES)])
+
+        async def choose(interaction):
+            self.category = None if menu.values[0] == "overview" else menu.values[0]
+            self.draw()
+            await interaction.response.edit_message(view=self)
+        menu.callback = choose
+        self.clear_items()
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(self.text()), discord.ui.Separator(), discord.ui.ActionRow(menu),
+            accent_colour=COLORS["brand"]))
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message("Run the help command to browse.", ephemeral=True)
+        return False
+
+    async def on_timeout(self):
+        disable(self)
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
+
 class Help(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    def command_names(self, category):
-        """Top-level command names of one category, as a single line."""
-        names = sorted(
-            command.name for command in self.bot.commands
-            if not command.hidden and command.extras.get("category") == category
-        )
-        return "  ".join(f"`{name}`" for name in names) or "No commands"
+    def listed(self, category):
+        """The top-level commands of one category, by name."""
+        return sorted((command for command in self.bot.commands
+                       if not command.hidden and command.extras.get("category") == category),
+                      key=lambda command: command.name)
 
     def _close_topics(self, query):
         candidates = set(CATEGORIES)
@@ -47,20 +102,9 @@ class Help(commands.Cog):
                 candidates.add(f"{parent}{alias}")
         return get_close_matches(query, sorted(candidates), n=3, cutoff=0.5)
 
-    async def send_overview(self, ctx, categories, prefix):
-        embed = make_embed(
-            ctx, "Command guide",
-            f"Your current prefix is `{prefix}`. Every command also works with `/`.\n"
-            f"Use `{prefix}help <category>` or `{prefix}help <command>` for more.",
-            "brand",
-        )
-        for category in categories:
-            embed.add_field(
-                name=category.title(),
-                value=self.command_names(category),
-                inline=False,
-            )
-        await ctx.send(embed=embed)
+    async def send_overview(self, ctx, category, prefix):
+        view = HelpView(self, ctx.author.id, prefix, category)
+        view.message = await ctx.send(view=view)
 
     async def send_details(self, ctx, command, prefix):
         extras = command.extras
@@ -94,7 +138,7 @@ class Help(commands.Cog):
                 sub_lines = []
                 total = 0
                 for sub in subs:
-                    line = f"• `{prefix}{sub.qualified_name}` — {sub.description or sub.short_doc or 'No description.'}"
+                    line = f"`{prefix}{sub.qualified_name}`: {sub.description or sub.short_doc or 'No description.'}"
                     if total + len(line) + 1 > 980:
                         sub_lines.append(f"…and {len(subs) - len(sub_lines)} more")
                         break
@@ -104,19 +148,19 @@ class Help(commands.Cog):
 
         embed.add_field(name="Examples", value=examples or f"`{prefix}{command.qualified_name}`", inline=False)
         embed.set_footer(text="<required> [optional]")
-        await ctx.send(embed=embed)
+        await ctx.send(view=box(embed))
 
     @commands.hybrid_command(name="help", aliases=["commands", "h"], **meta("help"))
     @app_commands.describe(topic="A category or a command (leave empty to see everything)")
     async def help(self, ctx, *, topic: str = None):
         prefix = self.bot.prefixes.get(ctx.guild)
         if topic is None:
-            await self.send_overview(ctx, CATEGORIES, prefix)
+            await self.send_overview(ctx, None, prefix)
             return
 
         topic = " ".join(topic.strip().lower().split())
         if topic in CATEGORIES:
-            await self.send_overview(ctx, [topic], prefix)
+            await self.send_overview(ctx, topic, prefix)
             return
 
         lookup = topic.removeprefix(prefix.lower()).removeprefix("/")

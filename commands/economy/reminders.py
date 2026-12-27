@@ -8,6 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from core.ui import COLORS
+
 from core.config import ECONOMY_DATABASE
 from core.ui import reply
 
@@ -109,42 +111,36 @@ class ReminderStore:
                 return rows
 
 
-def _settings_embed(bot, guild, user, prefs):
-    from core.ui import build_embed
-    lines = [
-        f"**{COMMAND_LABELS[cmd]}** (`{cmd}`): {'Enabled' if prefs[cmd] else 'Disabled'}"
-        for cmd in REMINDER_COMMANDS
-    ]
-    embed = build_embed(
-        bot, guild,
-        f"{user.display_name}'s Economy Reminders",
-        "Choose which cooldown reminders ping you when ready:\n\n" + "\n".join(lines),
-        "brand",
-    )
-    return embed
-
-
-class ReminderView(discord.ui.View):
-    """Buttons to toggle individual economy reminders or all at once."""
+class ReminderView(discord.ui.LayoutView):
+    """Your cooldown reminders in a box, with a button to switch each one."""
 
     def __init__(self, store, user):
         super().__init__(timeout=180)
         self.store = store
         self.user = user
-        self._sync_buttons()
+        self.draw()
 
-    def _sync_buttons(self):
+    def _button(self, label, style, callback):
+        button = discord.ui.Button(label=label, style=style)
+        button.callback = callback
+        return button
+
+    def draw(self):
         prefs = self.store.prefs(self.user.id)
-        buttons = {
-            "daily": self.toggle_daily,
-            "cook": self.toggle_cook,
-            "deliver": self.toggle_deliver,
-            "hunt": self.toggle_hunt,
-        }
-        for cmd, button in buttons.items():
-            on = prefs[cmd]
-            button.label = f"{COMMAND_LABELS[cmd]}: {'ON' if on else 'OFF'}"
-            button.style = discord.ButtonStyle.success if on else discord.ButtonStyle.secondary
+        lines = "\n".join(f"{'\u2705' if prefs[cmd] else '\u274C'} {COMMAND_LABELS[cmd]}" for cmd in REMINDER_COMMANDS)
+        switches = [self._button(COMMAND_LABELS[cmd], discord.ButtonStyle.success if prefs[cmd]
+                                 else discord.ButtonStyle.secondary, self._toggle(cmd))
+                    for cmd in REMINDER_COMMANDS]
+        everything = [self._button("All on", discord.ButtonStyle.primary, self._set_all(True)),
+                      self._button("All off", discord.ButtonStyle.danger, self._set_all(False))]
+        self.clear_items()
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(f"### \u23F0 Cooldown reminders\nI'll ping you when these are ready.\n{lines}"),
+            discord.ui.Separator(),
+            # two to a row, which fits a phone
+            *(discord.ui.ActionRow(*switches[start:start + 2]) for start in range(0, len(switches), 2)),
+            discord.ui.ActionRow(*everything),
+            accent_colour=COLORS["brand"]))
 
     async def interaction_check(self, interaction: discord.Interaction):
         if interaction.user.id == self.user.id:
@@ -152,42 +148,22 @@ class ReminderView(discord.ui.View):
         await interaction.response.send_message("Run `/reminders` to manage your own reminders.", ephemeral=True)
         return False
 
-    async def _toggle(self, interaction: discord.Interaction, command: str):
-        current = self.store.is_enabled(self.user.id, command)
-        self.store.set_enabled(self.user.id, command, not current)
-        self._sync_buttons()
-        embed = _settings_embed(interaction.client, interaction.guild, self.user, self.store.prefs(self.user.id))
-        await interaction.response.edit_message(embed=embed, view=self)
+    async def _redraw(self, interaction):
+        self.draw()
+        await interaction.response.edit_message(view=self)
 
-    async def _set_all(self, interaction: discord.Interaction, enabled: bool):
-        self.store.set_all(self.user.id, enabled)
-        self._sync_buttons()
-        embed = _settings_embed(interaction.client, interaction.guild, self.user, self.store.prefs(self.user.id))
-        await interaction.response.edit_message(embed=embed, view=self)
+    def _toggle(self, command):
+        async def toggle(interaction):
+            current = self.store.is_enabled(self.user.id, command)
+            self.store.set_enabled(self.user.id, command, not current)
+            await self._redraw(interaction)
+        return toggle
 
-    @discord.ui.button(label="Daily", row=0)
-    async def toggle_daily(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._toggle(interaction, "daily")
-
-    @discord.ui.button(label="Cook", row=0)
-    async def toggle_cook(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._toggle(interaction, "cook")
-
-    @discord.ui.button(label="Deliver", row=0)
-    async def toggle_deliver(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._toggle(interaction, "deliver")
-
-    @discord.ui.button(label="Hunt", row=0)
-    async def toggle_hunt(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._toggle(interaction, "hunt")
-
-    @discord.ui.button(label="Enable All", row=1, style=discord.ButtonStyle.primary)
-    async def enable_all(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._set_all(interaction, True)
-
-    @discord.ui.button(label="Disable All", row=1, style=discord.ButtonStyle.danger)
-    async def disable_all(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._set_all(interaction, False)
+    def _set_all(self, enabled):
+        async def set_all(interaction):
+            self.store.set_all(self.user.id, enabled)
+            await self._redraw(interaction)
+        return set_all
 
 
 class Reminders(commands.Cog):
@@ -265,16 +241,12 @@ class Reminders(commands.Cog):
         state: Literal["on", "off"] = None,
     ):
         if command is None:
-            prefs = self.store.prefs(ctx.author.id)
-            embed = _settings_embed(ctx.bot, ctx.guild, ctx.author, prefs)
-            await ctx.send(embed=embed, view=ReminderView(self.store, ctx.author))
+            await ctx.send(view=ReminderView(self.store, ctx.author))
             return
 
         if state is None:
             if command == "all":
-                prefs = self.store.prefs(ctx.author.id)
-                embed = _settings_embed(ctx.bot, ctx.guild, ctx.author, prefs)
-                await ctx.send(embed=embed, view=ReminderView(self.store, ctx.author))
+                await ctx.send(view=ReminderView(self.store, ctx.author))
                 return
             enabled = not self.store.is_enabled(ctx.author.id, command)
         else:

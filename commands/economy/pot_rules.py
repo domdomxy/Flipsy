@@ -4,36 +4,28 @@ import random
 ENTRY = 100
 MIN_PLAYERS = 2
 LOBBY_LIMIT = 600                                # seconds before an unstarted pot is refunded
-COUNTDOWN, COOK_WAIT, LEAVE_WAIT = 10, 40, 20    # seconds
+COOK_WAIT = 30                                   # seconds to tap an ingredient
 COOLDOWN = 300                                   # seconds between pots, per member
-HAND = 3
+CHOICES = 3                                      # ingredient buttons, only one of them right
 PATIENCE = 2                                     # failed rounds before the customer storms out
-GOAL = 4                                         # good rounds that satisfy the customer
-ROUND_GROWTH, OWN_MATCH, SATISFIED = 1.25, 1.05, 1.2
+GOAL = 3                                         # good rounds that satisfy the customer
+ROUND_GROWTH, OWN_MATCH, SATISFIED = 1.15, 1.05, 1.2
 AFK_KEEP = 0.5                                   # share kept by someone who didn't cook
 XP = 15
-CHEF_BONUS = 150                                 # most perfect picks in a satisfied pot
 SHOWN = 15                                       # names listed before "and N more"
 
-# craving: (ingredients that satisfy it, riddles that hint at it)
+# craving: (what the customer asks for, {ingredient: icon})
 CRAVINGS = {
-    "sea": (("Shrimp", "Nori", "Squid", "Fish Cake"),
-            ("I miss the sound of waves.", "Bring me something that once had a tide.",
-             "Salt on the wind, salt in the bowl.")),
-    "heat": (("Chili Oil", "Ginger", "Kimchi", "Wasabi"),
-             ("I can't feel my fingers. Fix that.", "Make me regret asking, just a little.",
-              "The night is cold. The bowl shouldn't be.")),
-    "earth": (("Shiitake", "Bamboo Shoots", "Miso", "Truffle"),
-              ("It should taste like rain on a forest floor.", "Something that grew in the quiet dark.",
-               "Deep and old, like a cellar.")),
-    "crunch": (("Fried Garlic", "Bean Sprouts", "Peanuts", "Tempura Flakes"),
-               ("I want to hear every bite.", "Soft things bore me.",
-                "Wake up my teeth.")),
-    "sweet": (("Corn", "Honey Pork", "Pineapple", "Sweet Egg"),
-              ("Remind me of being a child.", "The day was bitter. Undo it.",
-               "A little kindness in the broth, please.")),
+    "sea": ("\U0001F30A something from the sea",
+            {"Shrimp": "\U0001F364", "Squid": "\U0001F991", "Fish Cake": "\U0001F365", "Crab": "\U0001F980"}),
+    "heat": ("\U0001F525 something spicy",
+             {"Chili": "\U0001F336\uFE0F", "Wasabi": "\U0001F7E2", "Kimchi": "\U0001F96C", "Curry": "\U0001F35B"}),
+    "crunch": ("\U0001F4A5 something crunchy",
+               {"Peanuts": "\U0001F95C", "Carrot": "\U0001F955", "Crackers": "\U0001F358", "Cucumber": "\U0001F952"}),
+    "sweet": ("\U0001F36C something sweet",
+              {"Honey": "\U0001F36F", "Pineapple": "\U0001F34D", "Mango": "\U0001F96D", "Chocolate": "\U0001F36B"}),
 }
-INGREDIENTS = [name for names, _ in CRAVINGS.values() for name in names]
+INGREDIENTS = {name: icon for _, items in CRAVINGS.values() for name, icon in items.items()}
 
 # name: (chance weight, rarity, noodles for satisfying them the first time)
 GUESTS = {
@@ -51,32 +43,27 @@ def guest(rng=random):
 
 
 def craving(previous=None, rng=random):
-    """(craving, riddle), never the same craving twice in a row."""
-    key = rng.choice([key for key in CRAVINGS if key != previous])
-    return key, rng.choice(CRAVINGS[key][1])
+    """A craving, never the same one twice in a row."""
+    return rng.choice([key for key in CRAVINGS if key != previous])
 
 
-def hand(rng=random):
-    return rng.sample(INGREDIENTS, HAND)
+def choices(key, rng=random):
+    """The buttons for a round: one ingredient that fits, the rest clearly from other cravings."""
+    others = rng.sample([other for other in CRAVINGS if other != key], CHOICES - 1)
+    picked = [rng.choice(list(CRAVINGS[name][1])) for name in (key, *others)]
+    rng.shuffle(picked)
+    return picked
 
 
 def needed(cooks):
-    """Perfect picks that make a good round: one for up to four cooks, then 45% of the table."""
-    return max(1, cooks * 45 // 100)
-
-
-def crowd_limit(cooks):
-    """How many may add the same ingredient before it boils over."""
-    return max(1, (cooks + 2) // 3)
+    """Right picks that make a good round: half the table, rounded up."""
+    return max(1, (cooks + 1) // 2)
 
 
 def judge(key, picks):
-    """picks: {player: ingredient}. Returns (who landed it, who boiled over, was it a good round)."""
-    chosen = list(picks.values())
-    boiled = {player for player, item in picks.items() if chosen.count(item) > crowd_limit(len(picks))}
-    landed = {player for player, item in picks.items()
-              if player not in boiled and item in CRAVINGS[key][0]}
-    return landed, boiled, bool(picks) and len(landed) >= needed(len(picks))
+    """picks: {player: ingredient}. Returns (who got it right, was it a good round)."""
+    landed = {player for player, item in picks.items() if item in CRAVINGS[key][1]}
+    return landed, bool(picks) and len(landed) >= needed(len(picks))
 
 
 def grow(bowl, landed, good):

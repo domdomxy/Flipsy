@@ -5,11 +5,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.box import NO_PINGS, disable
 from core.gates import PROTECTED, SERVER, GateStore, command_keys, is_enabled
-from core.ui import make_embed, reply
+from core.ui import COLORS, make_embed, reply
 
 from ..catalog import CATEGORIES, meta
-from .lockdown import is_staff
 
 Channel = Union[discord.TextChannel, discord.VoiceChannel, discord.StageChannel, discord.ForumChannel]
 
@@ -22,21 +22,69 @@ def staff_only():
     """Manage Server, Manage Messages or Timeout Members (administrators have all three)."""
     def check(ctx):
         permissions = ctx.author.guild_permissions
-        if permissions.manage_guild or is_staff(permissions):
+        if (permissions.administrator or permissions.manage_guild
+                or permissions.manage_messages or permissions.moderate_members):
             return True
         raise commands.MissingPermissions(["manage_messages"])
     return commands.check(check)
 
 
-def chunks(names, limit=1000):
-    """Names as inline code, split so that each piece fits in one embed field."""
-    pieces = [""]
-    for name in names:
-        word = f"`{name}` "
-        if len(pieces[-1]) + len(word) > limit:
-            pieces.append("")
-        pieces[-1] += word
-    return [piece.strip() for piece in pieces]
+class CommandList(discord.ui.LayoutView):
+    """Which commands are on in one channel: a summary, and a menu to open one category."""
+
+    def __init__(self, owner_id, prefix, groups, rules):
+        """groups: {category: (on, off)}. rules: lines describing the server's rules."""
+        super().__init__(timeout=180)
+        self.owner_id, self.prefix, self.groups, self.rules = owner_id, prefix, groups, rules
+        self.category, self.message = None, None
+        self.draw()
+
+    def text(self):
+        if self.category is None:
+            lines = [f"{'\u274C' if not on else '\u2705'} **{name.title()}** {len(on)}/{len(on) + len(off)}"
+                     for name, (on, off) in self.groups.items()]
+            if self.rules:
+                lines += ["", "**Rules**", *self.rules[:10]]
+                if len(self.rules) > 10:
+                    lines.append(f"…and {len(self.rules) - 10} more")
+            lines.append(f"-# `{self.prefix}command disable <name>` or `enable <name>`")
+            return "### Command control\n" + "\n".join(lines)
+        on, off = self.groups[self.category]
+        parts = [f"### {self.category.title()}"]
+        for icon, names in (("\u2705", on), ("\u274C", off)):
+            if names:
+                parts.append(f"{icon} " + " ".join(f"`{name}`" for name in names))
+        return "\n".join(parts)[:3900]
+
+    def draw(self):
+        menu = discord.ui.Select(options=[
+            discord.SelectOption(label="Summary", value="summary", default=self.category is None),
+            *(discord.SelectOption(label=name.title(), value=name, default=name == self.category)
+              for name in self.groups)])
+
+        async def choose(interaction):
+            self.category = None if menu.values[0] == "summary" else menu.values[0]
+            self.draw()
+            await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
+        menu.callback = choose
+        self.clear_items()
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay(self.text()), discord.ui.Separator(), discord.ui.ActionRow(menu),
+            accent_colour=COLORS["brand"]))
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message("Run the command yourself to browse.", ephemeral=True)
+        return False
+
+    async def on_timeout(self):
+        disable(self)
+        if self.message:
+            try:
+                await self.message.edit(view=self, allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
+                pass
 
 
 class Toggles(commands.Cog):
@@ -117,52 +165,32 @@ class Toggles(commands.Cog):
                 on = self.allows(channel, command.qualified_name, category)
                 groups[category][0 if on else 1].append(command.qualified_name)
 
-        total = sum(len(on) + len(off) for on, off in groups.values())
-        disabled = sum(len(off) for _, off in groups.values())
-        embed = make_embed(ctx, "Command control",
-                           f"Status in {channel.mention}\n"
-                           f"**{total - disabled}** enabled  •  **{disabled}** disabled", "brand")
-        for category, (on, off) in groups.items():
-            if not on and not off:
-                continue
-            title = f"{category.title()}  ({len(on)}/{len(on) + len(off)})"
-            for label, names in (("", on), ("**Off:** ", off)):
-                if not names:
-                    continue
-                for piece in chunks(names):
-                    embed.add_field(name=title, value=f"{label}{piece}", inline=False)
-                    title = "\u200b"  # only the first field of a category is headed
-
         rules = []
         for (channel_id, key), enabled in sorted(self.store.rules(ctx.guild.id).items()):
             kind, name = key.split(":", 1)
             what = f"{name} category" if kind == "cat" else name
             where = f"<#{channel_id}>" if channel_id else "whole server"
-            rules.append(f"**{'On' if enabled else 'Off'}:** `{what}` • {where}")
-        if rules:
-            text = "\n".join(rules)
-            if len(text) > 500:
-                text = text[:500].rsplit("\n", 1)[0] + "\n…"
-            embed.add_field(name="Rules", value=text, inline=False)
-        prefix = self.bot.prefixes.get(ctx.guild)
-        embed.add_field(name="\u200b", inline=False,
-                        value=f"`{prefix}command disable <name> [#channel]`\n"
-                              f"`{prefix}command enable <name> [#channel]`")
-        return embed
+            rules.append(f"{'\u2705' if enabled else '\u274C'} `{what}` in {where}")
+        return CommandList(ctx.author.id, self.bot.prefixes.get(ctx.guild),
+                           {name: group for name, group in groups.items() if any(group)}, rules)
+
+    async def send_overview(self, ctx, channel):
+        view = self.overview(ctx, channel)
+        view.message = await ctx.send(view=view, allowed_mentions=NO_PINGS)
 
     @commands.hybrid_group(name="command", aliases=["cmd"], invoke_without_command=True, **meta("command"))
     @app_commands.default_permissions(manage_messages=True)
     @commands.guild_only()
     @staff_only()
     async def command_group(self, ctx):
-        await ctx.send(embed=self.overview(ctx, ctx.channel))
+        await self.send_overview(ctx, ctx.channel)
 
     @command_group.command(name="list", **meta("command list"))
     @commands.guild_only()
     @staff_only()
     @app_commands.describe(channel="Show the status in this channel (defaults to the current one)")
     async def command_list(self, ctx, channel: Channel = None):
-        await ctx.send(embed=self.overview(ctx, channel or ctx.channel))
+        await self.send_overview(ctx, channel or ctx.channel)
 
     @command_group.command(name="disable", **meta("command disable"))
     @commands.guild_only()

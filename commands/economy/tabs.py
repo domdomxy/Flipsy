@@ -1,4 +1,4 @@
-"""A box with buttons that switch between pages, and arrows under it for long ones."""
+"""A box that switches between pages with buttons (or a menu when there are many), and arrows under long ones."""
 import discord
 
 from core.box import NO_PINGS, container, disable
@@ -25,6 +25,16 @@ class TabView(discord.ui.LayoutView):
             await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
         return choose
 
+    def _menu(self):
+        menu = discord.ui.Select(options=[
+            discord.SelectOption(label=label, value=key, description=about, default=key == self.selected)
+            for key, (label, about) in self.tabs.items()])
+
+        async def choose(interaction):
+            await self._chooser(menu.values[0])(interaction)
+        menu.callback = choose
+        return menu
+
     def draw(self):
         """Lay out the box for the current page."""
         pages = self.render(self.selected)
@@ -35,8 +45,11 @@ class TabView(discord.ui.LayoutView):
         if len(pages) > 1:
             embed.set_footer(text=f"Page {self.page + 1} of {len(pages)}")
 
-        tabs = [self._button(label, self._chooser(key), active=key == self.selected)
-                for key, (label, _) in self.tabs.items()]
+        if len(self.tabs) > 3:  # that many buttons wrap badly on phones
+            tabs = [self._menu()]
+        else:
+            tabs = [self._button(label, self._chooser(key), active=key == self.selected)
+                    for key, (label, _) in self.tabs.items()]
         self.clear_items()
         self.add_item(container(embed, top=[tabs]))
         if len(pages) > 1:

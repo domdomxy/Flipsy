@@ -91,9 +91,9 @@ class CoinflipView(discord.ui.LayoutView):
         short = balance < self.bet
         buttons = []
         for label, guess, factor, style, disabled in (
-                ("Flip Heads", "heads", 1, discord.ButtonStyle.primary, short),
-                ("Flip Tails", "tails", 1, discord.ButtonStyle.primary, short),
-                ("2x Bet (Heads)", "heads", 2, discord.ButtonStyle.success,
+                ("Heads", "heads", 1, discord.ButtonStyle.primary, short),
+                ("Tails", "tails", 1, discord.ButtonStyle.primary, short),
+                ("2x Heads", "heads", 2, discord.ButtonStyle.success,
                  not check_bet(self.bet * 2) or balance < self.bet * 2)):
             button = discord.ui.Button(label=label, style=style, disabled=disabled)
             button.callback = self._chooser(guess, factor)
@@ -331,13 +331,15 @@ class Economy(EconomyCog):
         action = f"Gave {coins(amount)} to" if sign > 0 else f"Took up to {coins(amount)} from"
         await reply(ctx, "Noodles", f"{action} {member.mention}. Balance: {coins(balance)}.", "success")
 
-    @commands.command(name="gift", hidden=True, **meta("gift"))
+    @commands.hybrid_command(name="gift", hidden=True, **meta("gift"))
+    @app_commands.default_permissions(administrator=True)
     @commands.guild_only()
     @commands.is_owner()
     async def gift(self, ctx, member: discord.Member, amount: Amount):
         await self.change_balance(ctx, member, amount, 1)
 
-    @commands.command(name="take", hidden=True, **meta("take"))
+    @commands.hybrid_command(name="take", hidden=True, **meta("take"))
+    @app_commands.default_permissions(administrator=True)
     @commands.guild_only()
     @commands.is_owner()
     async def take(self, ctx, member: discord.Member, amount: Amount):
