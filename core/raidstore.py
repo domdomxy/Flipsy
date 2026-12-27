@@ -12,6 +12,8 @@ class RaidStore:
         self._run("CREATE TABLE IF NOT EXISTS antiraid (guild_id INTEGER PRIMARY KEY, min_age INTEGER NOT NULL)")
         self._run("CREATE TABLE IF NOT EXISTS lockdown (guild_id INTEGER, channel_id INTEGER, "
                   "changes TEXT NOT NULL, PRIMARY KEY (guild_id, channel_id))")
+        self._run("CREATE TABLE IF NOT EXISTS lockdown_ignore (guild_id INTEGER, channel_id INTEGER, "
+                  "PRIMARY KEY (guild_id, channel_id))")
 
     def _run(self, query, *parameters):
         with closing(sqlite3.connect(self.path)) as db:
@@ -39,3 +41,16 @@ class RaidStore:
 
     def forget_channel(self, guild_id, channel_id):
         self._run("DELETE FROM lockdown WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)
+
+    def ignored_channels(self, guild_id):
+        """Channels and categories a lockdown leaves alone."""
+        rows = self._run("SELECT channel_id FROM lockdown_ignore WHERE guild_id = ?", guild_id)
+        return {channel_id for channel_id, in rows}
+
+    def toggle_ignored(self, guild_id, channel_id):
+        """True if the channel is now ignored, False if it no longer is."""
+        if channel_id in self.ignored_channels(guild_id):
+            self._run("DELETE FROM lockdown_ignore WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)
+            return False
+        self._run("INSERT INTO lockdown_ignore VALUES (?, ?)", guild_id, channel_id)
+        return True

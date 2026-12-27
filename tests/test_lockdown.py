@@ -1,10 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import discord
 
-from commands.moderation.lockdown import plan_lock, plan_unlock
+from commands.moderation.lockdown import is_ignored, plan_lock, plan_unlock
+from core.raidstore import RaidStore
 
 
 def role(role_id, **permissions):
@@ -32,6 +35,17 @@ class LockdownTest(unittest.TestCase):
 
         channel.overwrites = locked
         self.assertEqual(plan_unlock(channel, changes), original)
+
+    def test_ignored_channels_and_categories(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = RaidStore(Path(folder) / "m.db")
+            self.assertTrue(store.toggle_ignored(1, 5))
+            ignored = store.ignored_channels(1)
+            self.assertTrue(is_ignored(SimpleNamespace(id=5, category_id=None), ignored))
+            self.assertTrue(is_ignored(SimpleNamespace(id=6, category_id=5), ignored))
+            self.assertFalse(is_ignored(SimpleNamespace(id=7, category_id=None), ignored))
+            self.assertFalse(store.toggle_ignored(1, 5))
+            self.assertEqual(store.ignored_channels(1), set())
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.amounts import Amount
 from core.box import box, container, disable
 from core.ui import COLORS, make_embed, reply
 
@@ -162,7 +163,7 @@ class Economy(EconomyCog):
         else:
             await self.ask_to_agree(ctx)
 
-    @commands.hybrid_command(name="daily", **meta("daily"))
+    @commands.hybrid_command(name="daily", aliases=["d"], **meta("daily"))
     @commands.guild_only()
     async def daily(self, ctx):
         now = time.time()
@@ -178,7 +179,7 @@ class Economy(EconomyCog):
         self.record_task(ctx, "daily")
         await self.schedule_reminder(ctx, "daily", kitchen.daily_ready(now))
 
-    @commands.hybrid_command(name="cook", **meta("cook"))
+    @commands.hybrid_command(name="cook", aliases=["c"], **meta("cook"))
     @commands.guild_only()
     async def cook(self, ctx):
         result = await self.attempt(ctx, self.wallets.cook, ctx.author.id, time.time())
@@ -210,7 +211,7 @@ class Economy(EconomyCog):
         await ctx.send(view=box(balance_embed(member, wallet, place, self.bot.prefixes.get(ctx.guild),
                                               time.time())))
 
-    @commands.hybrid_command(name="profile", aliases=["me"], **meta("profile"))
+    @commands.hybrid_command(name="profile", aliases=["me", "pf"], **meta("profile"))
     @commands.guild_only()
     @app_commands.describe(member="Whose profile (yours if empty)")
     async def profile(self, ctx, member: discord.Member = None):
@@ -222,19 +223,19 @@ class Economy(EconomyCog):
     async def inventory(self, ctx, member: discord.Member = None):
         await open_inventory(ctx, self.wallets, member or ctx.author)
 
-    @commands.hybrid_command(name="recipes", aliases=["book"], **meta("recipes"))
+    @commands.hybrid_command(name="recipes", aliases=["book", "rc"], **meta("recipes"))
     @commands.guild_only()
     async def recipes(self, ctx):
         await open_profile(ctx, self.wallets, ctx.author, "kitchen")
 
-    @commands.hybrid_command(name="shop", **meta("shop"))
+    @commands.hybrid_command(name="shop", aliases=["sh"], **meta("shop"))
     @commands.guild_only()
     @app_commands.describe(category="Which shelf to open")
     async def shop(self, ctx, category: Literal["weapons", "kitchen", "backgrounds", "boards", "frames"] = "weapons"):
         view = ShopView(self.bot, self.wallets, ctx.guild, ctx.author.id, category)
         view.message = await ctx.send(view=view)
 
-    @commands.hybrid_command(name="buy", **meta("buy"))
+    @commands.hybrid_command(name="buy", aliases=["by"], **meta("buy"))
     @commands.guild_only()
     @app_commands.describe(item="Weapon or kitchen tool to buy")
     async def buy(self, ctx, item: Literal["bow", "shotgun", "rifle", "pot", "stove", "chopsticks", "wok"]):
@@ -259,10 +260,10 @@ class Economy(EconomyCog):
         balance = self.wallets.wallet(ctx.guild.id, ctx.author.id)["balance"]
         await reply(ctx, "Bought", f"{name} is yours. You have {coins(balance)} left.", "success")
 
-    @commands.hybrid_command(name="give", **meta("give"))
+    @commands.hybrid_command(name="give", aliases=["gv"], **meta("give"))
     @commands.guild_only()
     @app_commands.describe(member="Who gets the noodles", amount="How many")
-    async def give(self, ctx, member: discord.Member, amount: int):
+    async def give(self, ctx, member: discord.Member, amount: Amount):
         if member.bot or member == ctx.author or amount < 1:
             await reply(ctx, "Noodles", "Give at least 1 noodle to another person, not a bot.", "warning")
             return
@@ -305,7 +306,7 @@ class Economy(EconomyCog):
     async def cooldowns(self, ctx):
         await open_profile(ctx, self.wallets, ctx.author, "cooldowns")
 
-    @commands.hybrid_command(name="deliver", **meta("deliver"))
+    @commands.hybrid_command(name="deliver", aliases=["dl"], **meta("deliver"))
     @commands.guild_only()
     async def deliver(self, ctx):
         now = time.time()
@@ -334,7 +335,7 @@ class Economy(EconomyCog):
     @commands.guild_only()
     @commands.cooldown(1, 5, commands.BucketType.user)
     @app_commands.describe(bet="How many noodles to bet", guess="Heads or tails")
-    async def coinflip(self, ctx, bet: int, guess: Literal["heads", "tails"] = "heads"):
+    async def coinflip(self, ctx, bet: Amount, guess: Literal["heads", "tails"] = "heads"):
         result = await self.attempt(ctx, self.wallets.coinflip, ctx.author.id, bet, guess)
         if result:
             side, won, balance = result
@@ -359,14 +360,14 @@ class Economy(EconomyCog):
     @app_commands.default_permissions(administrator=True)
     @commands.guild_only()
     @commands.is_owner()
-    async def gift(self, ctx, member: discord.Member, amount: int):
+    async def gift(self, ctx, member: discord.Member, amount: Amount):
         await self.change_balance(ctx, member, amount, 1)
 
     @commands.hybrid_command(name="take", hidden=True, **meta("take"))
     @app_commands.default_permissions(administrator=True)
     @commands.guild_only()
     @commands.is_owner()
-    async def take(self, ctx, member: discord.Member, amount: int):
+    async def take(self, ctx, member: discord.Member, amount: Amount):
         await self.change_balance(ctx, member, amount, -1)
 
 

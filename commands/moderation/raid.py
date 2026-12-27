@@ -9,10 +9,10 @@ from discord.ext import commands
 
 from core.durations import format_duration, parse_duration
 from core.raidstore import RaidStore
-from core.ui import reply
+from core.ui import make_embed, reply
 
 from ..catalog import meta
-from .lockdown import is_public, plan_lock, plan_unlock
+from .lockdown import is_ignored, is_public, plan_lock, plan_unlock
 from .logs import announce, post_log
 
 DEFAULT_AGE = "7d"
@@ -90,6 +90,31 @@ class Raid(commands.Cog):
 
     # ---- Lockdown
 
+    async def lock_channel(self, channel, by):
+        """True if locked, False if Discord refused, None if there was nothing to change."""
+        overwrites, changes = plan_lock(channel)
+        if not changes:
+            return None
+        # Save first: if the bot stops halfway, "lockdown end" still knows what to undo.
+        self.store.save_channel(channel.guild.id, channel.id, changes)
+        try:
+            await channel.edit(overwrites=overwrites, reason=f"Lockdown by {by}")
+        except discord.HTTPException as error:
+            self.store.forget_channel(channel.guild.id, channel.id)
+            print(f"Lockdown failed in {channel.id}: {error}")
+            return False
+        return True
+
+    async def unlock_channel(self, channel, changes, by):
+        """False if Discord refused; the record is then kept so it can be retried."""
+        try:
+            await channel.edit(overwrites=plan_unlock(channel, changes), reason=f"Lockdown ended by {by}")
+        except discord.HTTPException as error:
+            print(f"Could not unlock {channel.id}: {error}")
+            return False
+        self.store.forget_channel(channel.guild.id, channel.id)
+        return True
+
     @commands.hybrid_group(fallback="start", invoke_without_command=True, **meta("lockdown"))
     @app_commands.default_permissions(administrator=True)
     @commands.guild_only()
@@ -104,21 +129,14 @@ class Raid(commands.Cog):
                 return
             await ctx.defer()
             locked, failed = 0, 0
+            ignored = self.store.ignored_channels(ctx.guild.id)
             for channel in ctx.guild.channels:
-                if isinstance(channel, discord.CategoryChannel) or not is_public(channel):
+                if (isinstance(channel, discord.CategoryChannel) or is_ignored(channel, ignored)
+                        or not is_public(channel)):
                     continue
-                overwrites, changes = plan_lock(channel)
-                if not changes:
-                    continue
-                # Save first: if the bot stops halfway, "lockdown end" still knows what to undo.
-                self.store.save_channel(ctx.guild.id, channel.id, changes)
-                try:
-                    await channel.edit(overwrites=overwrites, reason=f"Lockdown by {ctx.author}")
-                    locked += 1
-                except discord.HTTPException as error:
-                    self.store.forget_channel(ctx.guild.id, channel.id)
-                    print(f"Lockdown failed in {channel.id}: {error}")
-                    failed += 1
+                result = await self.lock_channel(channel, ctx.author)
+                locked += result is True
+                failed += result is False
         note = f" I couldn't lock {failed}; check my permissions." if failed else ""
         if not locked:
             await reply(ctx, "Nothing locked", f"No channels were locked.{note}", "warning")
@@ -143,18 +161,56 @@ class Raid(commands.Cog):
                 if channel is None:  # deleted during the lockdown
                     self.store.forget_channel(ctx.guild.id, channel_id)
                     continue
-                try:
-                    await channel.edit(overwrites=plan_unlock(channel, changes),
-                                       reason=f"Lockdown ended by {ctx.author}")
-                except discord.HTTPException as error:
-                    print(f"Could not unlock {channel_id}: {error}")
+                if await self.unlock_channel(channel, changes, ctx.author):
+                    restored += 1
+                else:
                     failed += 1
-                    continue  # keep the record so it can be retried
-                self.store.forget_channel(ctx.guild.id, channel_id)
-                restored += 1
         note = f" {failed} failed; fix my permissions and run it again." if failed else ""
         await announce(ctx, "Lockdown ended", f"The lockdown is over ({restored} channels restored).{note}",
                        fields=[("Channels", restored)])
+
+    @lockdown.command(name="ignore", ignore_extra=False, **meta("lockdown ignore"))
+    @commands.guild_only()
+    @commands.has_guild_permissions(administrator=True)
+    @commands.bot_has_guild_permissions(manage_roles=True)
+    @app_commands.describe(channels="Channels or categories to leave unlocked, or to lock again")
+    async def lockdown_ignore(self, ctx, channels: commands.Greedy[discord.abc.GuildChannel] = None):
+        if not channels:
+            listed = [found.mention for found in map(ctx.guild.get_channel, self.store.ignored_channels(ctx.guild.id))
+                      if found]
+            await ctx.send(embed=make_embed(
+                ctx, "Lockdown exceptions",
+                "**Left unlocked**\n" + "\n".join(listed) if listed else "No channels are ignored.", "brand"))
+            return
+        async with self.locks[ctx.guild.id]:
+            await ctx.defer()
+            active = self.store.locked_channels(ctx.guild.id)
+            added, removed, failed = [], [], 0
+            for channel in dict.fromkeys(channels):  # naming one twice mustn't undo it
+                (added if self.store.toggle_ignored(ctx.guild.id, channel.id) else removed).append(channel)
+            if active:  # apply it to the lockdown that is running
+                ignored = self.store.ignored_channels(ctx.guild.id)
+                targets = {}
+                for channel in (*added, *removed):
+                    inside = channel.channels if isinstance(channel, discord.CategoryChannel) else [channel]
+                    targets.update((target.id, target) for target in inside)
+                for target in targets.values():
+                    if is_ignored(target, ignored):
+                        if target.id in active:
+                            failed += not await self.unlock_channel(target, active[target.id], ctx.author)
+                    elif target.id not in active and is_public(target):
+                        failed += await self.lock_channel(target, ctx.author) is False
+        sections = [f"**{heading}**\n" + "\n".join(channel.mention for channel in group)
+                    for heading, group in (("Stay unlocked in lockdowns", added),
+                                           ("Locked by lockdowns again", removed)) if group]
+        if failed:
+            sections.append(f"I couldn't update {failed}; check my permissions.")
+        # Sent here rather than through announce, which puts short answers in plain text.
+        await ctx.send(embed=make_embed(ctx, "Lockdown exceptions changed", "\n\n".join(sections), "success"))
+        await post_log(self.bot, ctx.guild, "lockdown", "Lockdown exceptions changed", moderator=ctx.author,
+                       skip_channel_id=None if ctx.interaction else ctx.channel.id,
+                       fields=[(heading, ", ".join(channel.mention for channel in group))
+                               for heading, group in (("Ignored", added), ("No longer ignored", removed)) if group])
 
 
 async def setup(bot):

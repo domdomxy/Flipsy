@@ -163,7 +163,7 @@ class Hunting(EconomyCog):
         super().__init__(bot)
         self.hunting = set()  # people with a hunt on screen
 
-    @commands.hybrid_command(name="hunt", **meta("hunt"))
+    @commands.hybrid_command(name="hunt", aliases=["ht"], **meta("hunt"))
     @commands.guild_only()
     async def hunt(self, ctx):
         key = ctx.author.id
@@ -186,12 +186,12 @@ class Hunting(EconomyCog):
             raise
         self.record_task(ctx, "hunt")
 
-    @commands.hybrid_command(name="armory", aliases=["weapons"], **meta("armory"))
+    @commands.hybrid_command(name="armory", aliases=["weapons", "am"], **meta("armory"))
     @commands.guild_only()
     async def armory(self, ctx):
         await open_profile(ctx, self.wallets, ctx.author, "hunting")
 
-    @commands.hybrid_command(name="arm", **meta("arm"))
+    @commands.hybrid_command(name="arm", aliases=["eq"], **meta("arm"))
     @commands.guild_only()
     @app_commands.describe(weapon="Weapon to equip")
     async def arm(self, ctx, weapon: Weapon):

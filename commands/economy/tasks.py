@@ -9,8 +9,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.ui import build_embed
-
 from ..catalog import meta
 from . import pictures, ranks, task_card
 from .base import EconomyCog
@@ -136,6 +134,41 @@ class TasksView(discord.ui.LayoutView):
                 pass
 
 
+class TaskDone(discord.ui.LayoutView):
+    """One line saying a task is finished, with a button that opens the checklist."""
+
+    def __init__(self, cog, user_id, finished):
+        super().__init__(timeout=3600)
+        self.cog, self.user_id, self.period = cog, user_id, finished[0][0]
+        self.message = None
+        self.open = discord.ui.Button(emoji="\U0001F50D", style=discord.ButtonStyle.secondary)
+        self.open.callback = self.show_tasks
+        labels = ", ".join(f"`{label}`" for _, label in finished)
+        noun = "a task" if len(finished) == 1 else f"{len(finished)} tasks"
+        self.add_item(discord.ui.Container(
+            discord.ui.Section(f"\U0001F389 **|** <@{user_id}>, you completed {noun}: {labels}!",
+                               accessory=self.open),
+            accent_colour=discord.Colour(0x7CC0F0)))
+
+    async def show_tasks(self, interaction):
+        if interaction.user.id != self.user_id:
+            return await interaction.response.send_message("These aren't your tasks.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        view = TasksView(self.cog, interaction.guild, interaction.user, self.period)
+        files = await view.build()
+        view.message = await interaction.followup.send(
+            view=view, files=files, ephemeral=True, wait=True,
+            allowed_mentions=discord.AllowedMentions.none())
+
+    async def on_timeout(self):
+        self.open.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException:
+                pass
+
+
 class Tasks(EconomyCog):
     def __init__(self, bot):
         super().__init__(bot)
@@ -151,12 +184,9 @@ class Tasks(EconomyCog):
 
     async def announce(self, channel, user_id, finished):
         """Tell someone there's a reward waiting."""
-        guild = channel.guild
-        lines = [f"**{label}** ({period})" for period, label in finished]
-        text = (f"<@{user_id}> finished:\n" + "\n".join(lines)
-                + f"\nClaim your reward with `{self.bot.prefixes.get(guild)}tasks`.")
+        view = TaskDone(self, user_id, finished)
         try:
-            await channel.send(embed=build_embed(self.bot, guild, "Task complete", text, "success"))
+            view.message = await channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException:
             pass  # no permission to post here; the reward still waits in !tasks
 

@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.amounts import Amount
 from core.ui import make_embed, reply
 
 from ..catalog import meta
@@ -64,11 +65,11 @@ class TradeView(discord.ui.View):
 
 
 class Trading(EconomyCog):
-    @commands.hybrid_command(name="trade", aliases=["sell"], **meta("trade"))
+    @commands.hybrid_command(name="trade", aliases=["sell", "td"], **meta("trade"))
     @commands.guild_only()
     @app_commands.describe(member="Buyer", item="What you're selling", price="Total price in noodles",
                            amount="How many (trophies only)")
-    async def trade(self, ctx, member: discord.Member, item: Item, price: int, amount: int = 1):
+    async def trade(self, ctx, member: discord.Member, item: Item, price: Amount, amount: Amount = 1):
         if member.bot or member == ctx.author:
             problem = "Trade with another person, not yourself or a bot."
         elif not self.wallets.has_agreed(ctx.guild.id, member.id, RULES_VERSION):

@@ -2,8 +2,9 @@
 import random
 
 ENTRY = 100
-MAX_PLAYERS, MIN_PLAYERS = 8, 2
-LOBBY_WAIT, COOK_WAIT, LEAVE_WAIT = 30, 25, 15   # seconds
+MIN_PLAYERS = 2
+LOBBY_LIMIT = 600                                # seconds before an unstarted pot is refunded
+COUNTDOWN, COOK_WAIT, LEAVE_WAIT = 10, 40, 20    # seconds
 COOLDOWN = 300                                   # seconds between pots, per member
 HAND = 3
 PATIENCE = 2                                     # failed rounds before the customer storms out
@@ -11,6 +12,8 @@ GOAL = 4                                         # good rounds that satisfy the 
 ROUND_GROWTH, OWN_MATCH, SATISFIED = 1.25, 1.05, 1.2
 AFK_KEEP = 0.5                                   # share kept by someone who didn't cook
 XP = 15
+CHEF_BONUS = 150                                 # most perfect picks in a satisfied pot
+SHOWN = 15                                       # names listed before "and N more"
 
 # craving: (ingredients that satisfy it, riddles that hint at it)
 CRAVINGS = {
@@ -57,19 +60,23 @@ def hand(rng=random):
     return rng.sample(INGREDIENTS, HAND)
 
 
-def table_size(cooks):
-    """1 for up to four cooks, 2 for five to eight. It is both the perfect picks a good round needs
-    and how many may add the same ingredient: big tables collide far more often."""
-    return (cooks + 3) // 4
+def needed(cooks):
+    """Perfect picks that make a good round: one for up to four cooks, then 45% of the table."""
+    return max(1, cooks * 45 // 100)
+
+
+def crowd_limit(cooks):
+    """How many may add the same ingredient before it boils over."""
+    return max(1, (cooks + 2) // 3)
 
 
 def judge(key, picks):
     """picks: {player: ingredient}. Returns (who landed it, who boiled over, was it a good round)."""
     chosen = list(picks.values())
-    boiled = {player for player, item in picks.items() if chosen.count(item) > table_size(len(picks))}
+    boiled = {player for player, item in picks.items() if chosen.count(item) > crowd_limit(len(picks))}
     landed = {player for player, item in picks.items()
               if player not in boiled and item in CRAVINGS[key][0]}
-    return landed, boiled, len(landed) >= table_size(len(picks)) > 0
+    return landed, boiled, bool(picks) and len(landed) >= needed(len(picks))
 
 
 def grow(bowl, landed, good):
@@ -78,3 +85,10 @@ def grow(bowl, landed, good):
     if landed:
         bowl *= OWN_MATCH
     return bowl
+
+
+def names(users):
+    """Mentions that stay within Discord's text limit however many are playing."""
+    users = list(users)
+    extra = len(users) - SHOWN
+    return ", ".join(f"<@{user}>" for user in users[:SHOWN]) + (f" and {extra} more" if extra > 0 else "")

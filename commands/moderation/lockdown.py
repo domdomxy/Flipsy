@@ -19,6 +19,11 @@ def is_public(channel):
                for target, overwrite in channel.overwrites.items())
 
 
+def is_ignored(channel, ignored):
+    """Ignored itself, or inside an ignored category."""
+    return channel.id in ignored or getattr(channel, "category_id", None) in ignored
+
+
 def plan_lock(channel):
     """(new overwrites, changes to undo later)."""
     guild, me = channel.guild, channel.guild.me

@@ -132,7 +132,7 @@ def _describe(ctx, error):
         return ("Value out of range",
                 f"Please pick a value between **{error.minimum}** and **{error.maximum}**.",
                 "warning")
-    if isinstance(error, (commands.BadArgument, commands.BadUnionArgument,
+    if isinstance(error, (commands.BadArgument, commands.BadUnionArgument, commands.TooManyArguments,
                           app_commands.TransformerError)):
         return ("Invalid information",
                 f"One or more arguments could not be understood.\n\n"

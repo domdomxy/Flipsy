@@ -30,6 +30,7 @@ EXTENSIONS = (
     "commands.economy.trading",
     "commands.fun.fun",
     "commands.general.general",
+    "commands.utility.calc",
     "commands.general.help",
     "commands.general.status",
     "commands.general.welcome",

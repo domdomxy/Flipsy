@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.amounts import Amount
 from core.ui import make_embed, reply
 
 from ..catalog import meta
@@ -337,10 +338,10 @@ class Casino(EconomyCog):
             return False
         return await self.attempt(ctx, self.wallets.pay, ctx.author.id, bet) is not None
 
-    @commands.hybrid_command(name="slots", **meta("slots"))
+    @commands.hybrid_command(name="slots", aliases=["sl"], **meta("slots"))
     @commands.guild_only()
     @app_commands.describe(bet="How many noodles to bet")
-    async def slots(self, ctx, bet: int):
+    async def slots(self, ctx, bet: Amount):
         if not await self.take_bet(ctx, bet):
             return
         view = SlotsView(self, ctx, bet)
@@ -349,7 +350,7 @@ class Casino(EconomyCog):
     @commands.hybrid_command(name="blackjack", aliases=["bj"], **meta("blackjack"))
     @commands.guild_only()
     @app_commands.describe(bet="How many noodles to bet")
-    async def blackjack(self, ctx, bet: int):
+    async def blackjack(self, ctx, bet: Amount):
         key = ctx.author.id
         if key in self.playing:
             await reply(ctx, "Blackjack", "Finish your current hand first.", "warning")
@@ -367,10 +368,10 @@ class Casino(EconomyCog):
             self.playing.discard(key)
             raise
 
-    @commands.hybrid_command(name="roulette", **meta("roulette"))
+    @commands.hybrid_command(name="roulette", aliases=["rl"], **meta("roulette"))
     @commands.guild_only()
     @app_commands.describe(bet="How many noodles to bet", pick="red, black, even, odd or a number from 0 to 36")
-    async def roulette(self, ctx, bet: int, pick: str):
+    async def roulette(self, ctx, bet: Amount, pick: str):
         pick = pick.lower()
         if pick not in ("red", "black", "even", "odd", *map(str, range(37))):
             await reply(ctx, "Roulette", "Pick red, black, even, odd or a number from 0 to 36.", "warning")
