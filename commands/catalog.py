@@ -147,6 +147,8 @@ COMMANDS = {
         usage="<message ID|link>", permissions="Staff", examples=["{prefix}giveaway cancel 123456789012345678"]),
     "daily": _entry("economy", "Claim your daily noodles. Claim every day to build a streak.",
         usage="", examples=["{prefix}daily"]),
+    "pot": _entry("economy", "Cook for a midnight customer with others, and know when to walk away.",
+        usage="[book]", examples=["{prefix}pot", "{prefix}pot book"], aliases=["midnight"]),
     "cook": _entry("economy", "Cook a dish for noodles.",
         usage="", examples=["{prefix}cook"]),
     "balance": _entry("economy", "See a member's noodles, rank and daily streak.",

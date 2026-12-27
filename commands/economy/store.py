@@ -324,6 +324,16 @@ class Wallets:
             wallet[field] = value
         self._change(guild_id, user_id, action)
 
+    def meet_guest(self, guild_id, user_id, name):
+        """Write a Midnight Pot customer in the guest book; True the first time."""
+        def action(db, wallet):
+            met = wallet.setdefault("guests", [])
+            if name in met:
+                return False
+            met.append(name)
+            return True
+        return self._change(guild_id, user_id, action)
+
     def place(self, guild_id, user_id):
         """Position on the richest list, or None without any coins."""
         balance = self.wallet(guild_id, user_id)["balance"]
