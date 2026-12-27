@@ -9,7 +9,6 @@ from discord.ext import commands
 from core.ui import make_embed, reply
 
 from ..catalog import meta
-from .profile import open_profile
 from .base import EconomyCog
 from .games import HUNT_TURNS, HUNT_WAIT, WEAPONS, Hunt, unlocked_areas
 from .hunt_art import render
@@ -185,11 +184,6 @@ class Hunting(EconomyCog):
             self.hunting.discard(key)
             raise
         self.record_task(ctx, "hunt")
-
-    @commands.hybrid_command(name="armory", aliases=["weapons", "am"], **meta("armory"))
-    @commands.guild_only()
-    async def armory(self, ctx):
-        await open_profile(ctx, self.wallets, ctx.author, "hunting")
 
     @commands.hybrid_command(name="arm", aliases=["eq"], **meta("arm"))
     @commands.guild_only()

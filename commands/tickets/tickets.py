@@ -164,14 +164,6 @@ class Tickets(commands.Cog):
             return
         await self.perform(ctx, self.service.open(ctx.author, subject))
 
-    @ticket.command(name="categories", **meta("ticket categories"))
-    @commands.guild_only()
-    async def categories(self, ctx):
-        if not self.service.is_staff(ctx.author):
-            await reply(ctx, "Tickets", "Only ticket staff can do that.", "warning")
-            return
-        await PanelEditor(self.service, ctx.guild).send(ctx)
-
     @ticket.command(name="claim", **meta("ticket claim"))
     @commands.guild_only()
     async def claim(self, ctx):

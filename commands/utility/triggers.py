@@ -346,12 +346,6 @@ class Triggers(commands.Cog):
         embed = self.build_list_embed(ctx.bot, ctx.guild)
         await ctx.send(embed=embed, view=TriggerMenu(self))
 
-    @trigger.command(name="menu", **meta("trigger menu"))
-    @commands.guild_only()
-    @commands.has_permissions(manage_guild=True)
-    async def trigger_menu(self, ctx):
-        await self.trigger(ctx)
-
     @trigger.command(name="reply", **meta("trigger reply"))
     @commands.guild_only()
     @commands.has_permissions(manage_guild=True)

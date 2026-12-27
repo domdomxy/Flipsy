@@ -100,7 +100,7 @@ One global level, separate from each server's chat levels. You earn XP from `!da
 
 ## Menus
 
-`!profile` has a menu for Overview, Kitchen, Hunting and (on your own) Cooldowns. `!recipes`, `!armory` and `!cooldowns` open it on that page. `!rich` switches between coins and economy level.
+`!profile` has a menu for Overview, Kitchen, Hunting and (on your own) Cooldowns. `!recipes` and `!cooldowns` open it on that page. `!rich` switches between coins and economy level.
 
 ## Confirmations
 
@@ -115,7 +115,7 @@ Members must agree to the rules (**I agree** button) before using any economy co
 - `!gift @member 1000`, `!take @member 1000` - bot owner only.
 - Cooldowns and rewards are at the top of `commands/economy/kitchen.py`. Cooking has a 30 second cooldown (18 with the best stove) and hunting 25 seconds, counted from the end of the hunt.
 - `!slots 100`, `!blackjack 100` - casino games, up to 5,000 per bet.
-- `!hunt` - aim with the arrow buttons and shoot. `!armory` lists weapons and trophies, `!arm bow` equips one you own. Buy weapons and kitchen tools in `!shop` (menus) or with `!buy`.
+- `!hunt` - aim with the arrow buttons and shoot. `!profile` shows weapons and trophies, `!arm bow` equips one you own. Buy weapons and kitchen tools in `!shop` (menus) or with `!buy`.
 - `!profile [@member]` - level, noodles, gear and trophies.
 - Bought weapons wear out (bow 10 hunts, shotgun 15, rifle 20). Change `DURABILITY` in `commands/economy/games.py`.
 - Cooldown notices delete themselves when the cooldown ends.
