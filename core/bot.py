@@ -1,4 +1,5 @@
 """The Boomer bot: startup, slash command sync and status rotation."""
+import asyncio
 import datetime
 import logging
 import time
@@ -86,6 +87,7 @@ class Boomer(commands.Bot):
             logger.warning(f"Slash command sync failed: {error}")
 
         self.rotate_activity.start()
+        self.prefix_sync = asyncio.create_task(self.prefixes.sync_forever())
 
     async def sync_commands(self):
         """Sync slash commands without deleting the Activity's "Launch" command.
