@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 
 import yt_dlp
 
+from .spotify import SpotifyError, is_spotify, parse_link, read_link
+
 logger = logging.getLogger(__name__)
 
 # Only these sites are opened as links. The bot runs on a home computer, so an
@@ -37,10 +39,7 @@ class Track:
     duration: int
     requester: str
     info: dict = field(default=None, repr=False)  # saved lookup, reused to start faster
-
-    @property
-    def thumbnail(self):
-        return (self.info or {}).get("thumbnail")
+    search: str = None  # set for Spotify songs until they are found on YouTube
 
     @property
     def length(self):
@@ -64,7 +63,7 @@ def _target(query):
         return f"ytsearch1:{query}"
     host = (parsed.hostname or "").lower()
     if not any(host == site or host.endswith("." + site) for site in ALLOWED_HOSTS):
-        raise SongError("Only YouTube and SoundCloud links are supported.")
+        raise SongError("Only YouTube, SoundCloud and Spotify links are supported.")
     return query
 
 
@@ -83,6 +82,53 @@ def _extract(target):
     if not info.get("url"):  # a playlist or channel page
         raise SongError("That link isn't a single playable song.")
     return yt_dlp.YoutubeDL.sanitize_info(info)
+
+
+def _closest(search, duration):
+    """The YouTube result whose length is nearest to the Spotify song's."""
+    try:
+        with yt_dlp.YoutubeDL({**OPTIONS, "extract_flat": True}) as ydl:
+            results = ydl.extract_info(f"ytsearch5:{search}", download=False)
+    except yt_dlp.utils.DownloadError as error:
+        logger.warning(f"yt-dlp: {error}")
+        raise SongError("I couldn't search YouTube. Details are in the bot's terminal.") from error
+    entries = [entry for entry in results.get("entries") or [] if entry.get("duration")]
+    if not entries:
+        raise SongError("No results found.")
+    # YouTube's order is the tie breaker; anything within 5 seconds counts as equal.
+    best = min(entries, key=lambda entry: max(abs(entry["duration"] - duration), 5)
+               if duration else 0)
+    return best["url"]
+
+
+async def resolve(track):
+    """Find a Spotify song on YouTube, just before it is needed."""
+    if not track.search:
+        return
+    address = await asyncio.to_thread(_closest, track.search, track.duration)
+    info = await asyncio.to_thread(_extract, address)
+    track.info, track.url = info, info["webpage_url"]
+    track.duration = info.get("duration") or track.duration
+    track.search = None
+
+
+async def find_tracks(query, requester):
+    """(playlist or album name, tracks). The name is None for a single song."""
+    if not is_spotify(query):
+        return None, [await find_track(query, requester)]
+    try:
+        kind, _ = parse_link(query)
+        name, songs = await read_link(query)
+    except SpotifyError as error:
+        raise SongError(str(error)) from error
+    tracks = []
+    for song in songs:
+        label = f"{song['artists']} - {song['title']}" if song["artists"] else song["title"]
+        tracks.append(Track(label, song["url"], song["duration"], requester, search=label))
+    if kind == "track":  # one song: look it up now so a failure shows in the reply
+        await resolve(tracks[0])
+        return None, tracks
+    return name, tracks
 
 
 async def find_track(query, requester):

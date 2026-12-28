@@ -132,7 +132,7 @@ def _describe(ctx, error):
                 f"{_example_line(ctx, prefix)}\n"
                 f"Use `{prefix}help {ctx.command.qualified_name}` for more details.",
                 "warning")
-    if isinstance(error, (commands.RangeError, app_commands.RangeError)):
+    if isinstance(error, commands.RangeError):
         return ("Value out of range",
                 f"Please pick a value between **{error.minimum}** and **{error.maximum}**.",
                 "warning")
