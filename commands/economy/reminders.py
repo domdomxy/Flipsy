@@ -1,4 +1,8 @@
-"""Economy cooldown reminders: ping users when non-gambling cooldowns end."""
+"""Economy cooldown reminders: tell users when non-gambling cooldowns end.
+
+Daily and deliver reminders go to DMs; cook and hunt ping in the channel.
+"""
+import logging
 import sqlite3
 import time
 from contextlib import closing
@@ -15,7 +19,10 @@ from core.ui import reply
 
 from ..catalog import meta
 
+logger = logging.getLogger(__name__)
+
 REMINDER_COMMANDS = ("daily", "cook", "deliver", "hunt")
+DM_COMMANDS = ("daily", "deliver")
 
 COMMAND_LABELS = {
     "daily": "Daily",
@@ -70,11 +77,6 @@ class ReminderStore:
                     "INSERT OR REPLACE INTO reminder_prefs (user_id, command, enabled) VALUES (?, ?, ?)",
                     (user_id, command, int(enabled)),
                 )
-                if not enabled:
-                    db.execute(
-                        "DELETE FROM pending_reminders WHERE user_id = ? AND command = ?",
-                        (user_id, command),
-                    )
 
     def set_all(self, user_id, enabled):
         with closing(sqlite3.connect(self.path)) as db:
@@ -84,8 +86,6 @@ class ReminderStore:
                         "INSERT OR REPLACE INTO reminder_prefs (user_id, command, enabled) VALUES (?, ?, ?)",
                         (user_id, cmd, int(enabled)),
                     )
-                if not enabled:
-                    db.execute("DELETE FROM pending_reminders WHERE user_id = ?", (user_id,))
 
     def schedule(self, user_id, command, channel_id, guild_id, ready_at, message_id=None):
         with closing(sqlite3.connect(self.path)) as db:
@@ -127,7 +127,8 @@ class ReminderView(discord.ui.LayoutView):
 
     def draw(self):
         prefs = self.store.prefs(self.user.id)
-        lines = "\n".join(f"{'\u2705' if prefs[cmd] else '\u274C'} {COMMAND_LABELS[cmd]}" for cmd in REMINDER_COMMANDS)
+        lines = "\n".join(f"{'\u2705' if prefs[cmd] else '\u274C'} {COMMAND_LABELS[cmd]} "
+                          f"({'DM' if cmd in DM_COMMANDS else 'channel'})" for cmd in REMINDER_COMMANDS)
         switches = [self._button(COMMAND_LABELS[cmd], discord.ButtonStyle.success if prefs[cmd]
                                  else discord.ButtonStyle.secondary, self._toggle(cmd))
                     for cmd in REMINDER_COMMANDS]
@@ -135,7 +136,7 @@ class ReminderView(discord.ui.LayoutView):
                       self._button("All off", discord.ButtonStyle.danger, self._set_all(False))]
         self.clear_items()
         self.add_item(discord.ui.Container(
-            discord.ui.TextDisplay(f"### \u23F0 Cooldown reminders\nI'll ping you when these are ready.\n{lines}"),
+            discord.ui.TextDisplay(f"### \u23F0 Cooldown reminders\nI'll tell you when these are ready.\n{lines}"),
             discord.ui.Separator(),
             # two to a row, which fits a phone
             *(discord.ui.ActionRow(*switches[start:start + 2]) for start in range(0, len(switches), 2)),
@@ -180,8 +181,7 @@ class Reminders(commands.Cog):
     async def schedule_for(self, ctx, command: str, ready_at: float, message=None):
         if command not in REMINDER_COMMANDS or not ctx.guild:
             return
-        if not self.store.is_enabled(ctx.author.id, command):
-            return
+        # Saved even when switched off: the preference is checked when the reminder is due.
         message_id = None
         if ctx.interaction is None and getattr(ctx, "message", None) is not None:
             message_id = ctx.message.id
@@ -199,35 +199,44 @@ class Reminders(commands.Cog):
     async def check_reminders(self):
         due = self.store.pop_due(time.time())
         for user_id, command, channel_id, guild_id, message_id in due:
-            channel = self.bot.get_channel(channel_id)
-            if channel is None:
-                try:
-                    channel = await self.bot.fetch_channel(channel_id)
-                except discord.HTTPException:
-                    continue
-            kwargs = {
-                "allowed_mentions": discord.AllowedMentions(
-                    users=[discord.Object(id=user_id)], replied_user=True
-                )
-            }
-            if message_id:
-                kwargs["reference"] = discord.MessageReference(
-                    message_id=message_id, channel_id=channel_id, fail_if_not_exists=False
-                )
-            try:
-                await channel.send(
-                    f"<@{user_id}> Your **{command}** cooldown is over!",
-                    **kwargs,
-                )
-            except discord.HTTPException:
+            if not self.store.is_enabled(user_id, command):
                 continue
+            try:
+                if command in DM_COMMANDS:
+                    await self.send_dm(user_id, command, channel_id, message_id)
+                else:
+                    await self.send_channel(user_id, command, channel_id, message_id)
+            except discord.HTTPException as error:
+                logger.warning(f"Could not send the {command} reminder to {user_id}: {error}")
+
+    async def send_dm(self, user_id, command, channel_id, message_id):
+        user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
+        prefix = self.bot.prefixes.get(None)
+        try:
+            await user.send(f"\u23F0 Your **{command}** is ready!\n"
+                            f"-# Turn this off with `{prefix}reminders {command} off`.")
+        except discord.Forbidden:  # DMs closed: say so where they used the command
+            await self.send_channel(user_id, command, channel_id, message_id,
+                                    note=" I couldn't DM you, so check your privacy settings.")
+
+    async def send_channel(self, user_id, command, channel_id, message_id, note=""):
+        channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
+        kwargs = {
+            "allowed_mentions": discord.AllowedMentions(
+                users=[discord.Object(id=user_id)], replied_user=True
+            )
+        }
+        if message_id:
+            kwargs["reference"] = discord.MessageReference(
+                message_id=message_id, channel_id=channel_id, fail_if_not_exists=False
+            )
+        await channel.send(f"<@{user_id}> Your **{command}** cooldown is over!{note}", **kwargs)
 
     @check_reminders.before_loop
     async def before_check_reminders(self):
         await self.bot.wait_until_ready()
 
     @commands.hybrid_command(name="reminders", **meta("reminders"))
-    @commands.guild_only()
     @app_commands.describe(
         command="Which reminder to change (leave empty to open the menu)",
         state="Turn the reminder on or off",

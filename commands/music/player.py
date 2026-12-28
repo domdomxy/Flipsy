@@ -9,7 +9,7 @@ import discord
 from core.ui import build_embed
 
 from .buffer import BufferedSource
-from .source import SongError, close_stream, open_stream
+from .source import SongError, close_stream, load, open_stream
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ class Player:
                     await asyncio.wait_for(self.added.wait(), IDLE_TIMEOUT)
                 self.current = self.queue.popleft()
                 try:
+                    await load(self.current)
                     await self.play(self.current)
                 except (SongError, discord.ClientException) as error:
                     logger.warning(f"Playback failed: {error}")

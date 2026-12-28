@@ -241,8 +241,9 @@ COMMANDS = {
     "levelreward list": _entry("levels", "List every level that has a role reward.",
                                examples=["{prefix}levelreward list"]),
     # Music
-    "play": _entry("music", "Play a song in your voice channel, or add it to the queue.",
-                   "<song or link>", examples=["{prefix}play lofi beats"]),
+    "play": _entry("music", "Play a song or playlist in your voice channel, or add it to the queue.",
+                   "<song or link>", examples=["{prefix}play lofi beats",
+                                               "{prefix}play https://www.youtube.com/playlist?list=..."]),
     "pause": _entry("music", "Pause the current song.",
                    examples=["{prefix}pause"]),
     "resume": _entry("music", "Continue a paused song.",

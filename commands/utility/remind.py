@@ -1,4 +1,4 @@
-"""!remind: a message to yourself, delivered later."""
+"""!remind: a message to yourself, delivered later, here or by DM."""
 import logging
 import time
 
@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from core.blacklist import allow_interaction
 from core.durations import format_duration, parse_duration
 from core.reminderstore import ReminderStore
 from core.ui import reply
@@ -17,6 +18,46 @@ logger = logging.getLogger(__name__)
 MAX_WAIT = 365 * 86400
 MAX_WAITING = 10  # per person
 MAX_TEXT = 500
+
+
+class DeliveryView(discord.ui.View):
+    """Buttons under a new reminder: send it in this channel (the default) or by DM."""
+
+    def __init__(self, store, owner_id, number):
+        super().__init__(timeout=600)  # under the 15 minutes a slash reply stays editable
+        self.store, self.owner_id, self.number = store, owner_id, number
+        self.message = None
+
+    async def interaction_check(self, interaction):
+        if not await allow_interaction(interaction):
+            return False
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message("This reminder isn't yours.", ephemeral=True)
+        return False
+
+    async def _set(self, interaction, dm):
+        if not self.store.set_dm(self.number, self.owner_id, dm):
+            await interaction.response.send_message("That reminder is no longer waiting.", ephemeral=True)
+            return
+        self.here.style = discord.ButtonStyle.secondary if dm else discord.ButtonStyle.success
+        self.by_dm.style = discord.ButtonStyle.success if dm else discord.ButtonStyle.secondary
+        await interaction.response.edit_message(view=self)
+
+    @discord.ui.button(label="Send here", style=discord.ButtonStyle.success)
+    async def here(self, interaction, button):
+        await self._set(interaction, False)
+
+    @discord.ui.button(label="Send in DM", style=discord.ButtonStyle.secondary)
+    async def by_dm(self, interaction, button):
+        await self._set(interaction, True)
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
 
 
 class Remind(commands.Cog):
@@ -44,13 +85,15 @@ class Remind(commands.Cog):
             return
         due = time.time() + seconds
         number = self.store.add(ctx.author.id, ctx.channel.id, text[:MAX_TEXT], due)
-        await reply(ctx, "Reminder set",
-                    f"I'll remind you in {format_duration(seconds)} (<t:{int(due)}:f>). Number: **#{number}**.",
-                    "success")
+        view = DeliveryView(self.store, ctx.author.id, number)
+        view.message = await ctx.send(
+            f"I'll remind you in {format_duration(seconds)} (<t:{int(due)}:f>). Number: **#{number}**.\n"
+            "Where should I send it?", view=view)
 
     @remind.command(name="list", **meta("remind list"))
     async def waiting(self, ctx):
-        lines = [f"**#{number}** <t:{int(due)}:R>: {text[:80]}" for number, text, due in self.store.of(ctx.author.id)]
+        lines = [f"**#{number}** <t:{int(due)}:R> ({'DM' if dm else 'channel'}): {text[:80]}"
+                 for number, text, due, dm in self.store.of(ctx.author.id)]
         await reply(ctx, "Your reminders", "\n".join(lines) or "Nothing is waiting.")
 
     @remind.command(name="cancel", **meta("remind cancel"))
@@ -60,25 +103,32 @@ class Remind(commands.Cog):
         else:
             await reply(ctx, "Not found", f"You have no reminder #{number}.", "warning")
 
-    async def send(self, user_id, channel_id, text):
-        """In the channel it was set in, or by DM if that's no longer possible."""
+    async def send(self, user_id, channel_id, text, dm=False):
+        """By DM or in the channel it was set in, using the other if that's no longer possible."""
         message = f"<@{user_id}> \u23F0 Reminder: {text}"
         only_them = discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(user_id)])
         channel = self.bot.get_channel(channel_id)
-        if channel:
+        if channel and not dm:
             try:
                 await channel.send(message, allowed_mentions=only_them)
                 return
             except (discord.Forbidden, discord.NotFound):
                 pass
-        user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-        await user.send(message, allowed_mentions=only_them)
+        try:
+            user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
+            await user.send(message, allowed_mentions=only_them)
+        except discord.Forbidden:
+            if not (dm and channel):
+                raise
+            # They asked for privacy, so hide the text behind a spoiler.
+            await channel.send(f"<@{user_id}> \u23F0 I couldn't DM you. Your reminder: ||{text.replace('|', '')}||",
+                               allowed_mentions=only_them)
 
     @tasks.loop(seconds=10)
     async def deliver_due(self):
-        for number, user_id, channel_id, text in self.store.due(time.time()):
+        for number, user_id, channel_id, text, dm in self.store.due(time.time()):
             try:
-                await self.send(user_id, channel_id, text)
+                await self.send(user_id, channel_id, text, bool(dm))
             except (discord.Forbidden, discord.NotFound):
                 pass  # nowhere left to send it
             except discord.HTTPException as error:  # keep it and try again

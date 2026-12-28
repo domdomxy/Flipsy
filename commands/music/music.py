@@ -8,12 +8,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.box import NO_PINGS
 from core.ui import bot_name, reply
 
 from ..catalog import meta
 from .player import MAX_QUEUE, Player
 from .queue_view import QueueView
-from .source import SongError, find_track
+from .source import SongError, find_tracks
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ class Music(commands.Cog):
     @commands.hybrid_command(name="play", aliases=["p"], **meta("play"))
     @commands.guild_only()
     @commands.cooldown(1, 3, commands.BucketType.user)
-    @app_commands.describe(query="Song name, or a YouTube / SoundCloud link")
+    @app_commands.describe(query="Song name, or a YouTube / SoundCloud song or playlist link")
     async def play(self, ctx, *, query: str):
         if not ctx.author.voice:
             await reply(ctx, "Join a voice channel", "Join a voice channel first.", "warning")
@@ -86,10 +87,10 @@ class Music(commands.Cog):
 
         await ctx.defer(ephemeral=True)
         # Search while joining, so the two waits overlap.
-        search = asyncio.create_task(find_track(query, ctx.author.display_name))
+        search = asyncio.create_task(find_tracks(query, ctx.author.display_name))
         try:
             player = await self.get_player(ctx, channel)
-            track = await search
+            tracks, playlist = await search
         except SongError as error:
             player = self.players.get(ctx.guild.id)
             if player and not (player.current or player.queue):
@@ -106,12 +107,22 @@ class Music(commands.Cog):
         if self.players.get(ctx.guild.id) is not player:  # stopped while searching
             await reply(ctx, "Cancelled", "The player was stopped before the song loaded.", "warning")
             return
-        if len(player.queue) >= MAX_QUEUE:
+        room = MAX_QUEUE - len(player.queue)
+        if room <= 0:
             await reply(ctx, "Queue full", f"The queue holds {MAX_QUEUE} songs.", "warning")
             return
         player.channel = ctx.channel
-        player.add(track)
-        await reply(ctx, "Added to the queue", f"Added to the queue: {track.link} `{track.length}`", "success")
+        added = tracks[:room]
+        for track in added:
+            player.add(track)
+        if playlist is None:
+            message = f"Added to the queue: {added[0].link} `{added[0].length}`"
+        else:
+            message = f"Added **{len(added)}** song(s) from **{discord.utils.escape_markdown(playlist[:100])}**."
+            if len(tracks) > room:
+                message += f" {len(tracks) - room} didn't fit: the queue holds {MAX_QUEUE}."
+        await reply(ctx, "Added to the queue", message, "success",
+                    allowed_mentions=discord.AllowedMentions.none())
 
     @commands.hybrid_command(name="pause", **meta("pause"))
     @commands.guild_only()
@@ -167,7 +178,7 @@ class Music(commands.Cog):
             await reply(ctx, "Queue", "The queue is empty.")
             return
         view = QueueView(self.bot, ctx.guild, self.players, ctx.author.id)
-        view.message = await ctx.send(embed=view.make_embed(), view=view)
+        view.message = await ctx.send(view=view, allowed_mentions=NO_PINGS)
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):

@@ -3,12 +3,15 @@ import math
 
 import discord
 
+from core.box import NO_PINGS, container, disable
 from core.ui import build_embed
 
 PAGE_SIZE = 10
 
 
-class QueueView(discord.ui.View):
+class QueueView(discord.ui.LayoutView):
+    """The queue in a box, with its menu and page buttons inside."""
+
     def __init__(self, bot, guild, players, owner_id):
         super().__init__(timeout=180)
         self.bot = bot
@@ -33,10 +36,11 @@ class QueueView(discord.ui.View):
         start = self.page * PAGE_SIZE
         return self.upcoming()[start:start + PAGE_SIZE]
 
-    def refresh(self):
-        """Rebuild the controls to match the queue as it is now."""
+    def refresh(self, notice=None):
+        """Rebuild the box to match the queue as it is now."""
         self.page = max(0, min(self.page, self.page_count() - 1))
         self.clear_items()
+        rows = []
         tracks = self.page_tracks()
         if tracks:
             menu = discord.ui.Select(
@@ -46,19 +50,20 @@ class QueueView(discord.ui.View):
                                          description=f"{track.length} • {track.requester}"[:100])
                     for track in tracks
                 ],
-                row=0,
             )
             menu.callback = self.choose_song
-            self.add_item(menu)
-        self.add_button("Previous", discord.ButtonStyle.secondary, self.previous_page,
-                        self.page == 0)
-        self.add_button("Next", discord.ButtonStyle.primary, self.next_page,
-                        self.page >= self.page_count() - 1)
+            rows.append([menu])
+        rows.append([
+            self.button("Previous", discord.ButtonStyle.secondary, self.previous_page, self.page == 0),
+            self.button("Next", discord.ButtonStyle.primary, self.next_page,
+                        self.page >= self.page_count() - 1),
+        ])
+        self.add_item(container(self.make_embed(notice), bottom=rows))
 
-    def add_button(self, label, style, callback, disabled):
-        button = discord.ui.Button(label=label, style=style, disabled=disabled, row=1)
+    def button(self, label, style, callback, disabled):
+        button = discord.ui.Button(label=label, style=style, disabled=disabled)
         button.callback = callback
-        self.add_item(button)
+        return button
 
     def make_embed(self, notice=None):
         player = self.player
@@ -75,8 +80,8 @@ class QueueView(discord.ui.View):
         return embed
 
     async def update(self, interaction, notice=None):
-        self.refresh()
-        await interaction.response.edit_message(embed=self.make_embed(notice), view=self)
+        self.refresh(notice)
+        await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
@@ -110,10 +115,9 @@ class QueueView(discord.ui.View):
         await self.update(interaction)
 
     async def on_timeout(self):
-        for item in self.children:
-            item.disabled = True
+        disable(self)
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=self, allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass

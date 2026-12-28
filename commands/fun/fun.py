@@ -3,14 +3,16 @@ import hashlib
 import random
 import sqlite3
 from contextlib import closing
+from functools import partial
 
 import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.blacklist import allow_interaction
 from core.config import ROOT
-from core.ui import make_embed, reply
+from core.ui import build_embed, make_embed, reply
 
 from ..catalog import meta
 
@@ -157,6 +159,12 @@ COMPLIMENTS = [
     "{target} is proof that awesome people actually exist on the internet.",
     "{target}, your humor always lands at the exact right moment!",
 ]
+
+# key -> (lines, line for yourself, gif category)
+QUIPS = {
+    "roast": (ROASTS, "{target} tried to roast themselves, and honestly? Respect.", "smug"),
+    "compliment": (COMPLIMENTS, "{target}, you're doing great today, keep it up!", "smile"),
+}
 
 RPS_CHOICES = {"rock": "Rock", "paper": "Paper", "scissors": "Scissors"}
 RPS_BEATS = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
@@ -310,6 +318,46 @@ class DuelView(discord.ui.View):
         await interaction.response.edit_message(embed=embed, view=self)
 
 
+class ReturnView(discord.ui.View):
+    """One button letting the tagged member do the action back."""
+
+    def __init__(self, cog, author, target, key):
+        super().__init__(timeout=600)  # under the 15 minutes a slash reply stays editable
+        self.cog, self.author, self.target, self.key = cog, author, target, key
+        self.message = None
+        name = ACTIONS[key][0] if key in ACTIONS else key.title()
+        emoji = ACTIONS[key][1] if key in ACTIONS else None
+        button = discord.ui.Button(label=f"{name} back", emoji=emoji, style=discord.ButtonStyle.primary)
+        button.callback = self.do_back
+        self.add_item(button)
+
+    async def interaction_check(self, interaction):
+        if not await allow_interaction(interaction):
+            return False
+        if interaction.user.id != self.target.id:
+            await interaction.response.send_message(
+                f"Only {self.target.display_name} can use this button.", ephemeral=True)
+            return False
+        toggles = interaction.client.get_cog("Toggles")
+        if toggles and not toggles.allows(interaction.channel, self.key, "fun"):
+            await interaction.response.send_message("That command is turned off here.", ephemeral=True)
+            return False
+        return True
+
+    async def do_back(self, interaction):
+        self.stop()  # one use
+        await interaction.response.edit_message(view=None)
+        await self.cog.act(interaction.client, interaction.guild, interaction.channel,
+                           partial(interaction.followup.send, wait=True), self.target, self.author, self.key)
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
+
+
 class Fun(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -341,106 +389,97 @@ class Fun(commands.Cog):
                 continue
         return None
 
-    def _apply_pair_header(self, ctx, embed, member, key):
-        if member.id == ctx.author.id:
+    def _apply_pair_header(self, author, embed, member, key):
+        if member.id == author.id:
             return
-        count = self.store.bump(ctx.author.id, member.id, key)
+        count = self.store.bump(author.id, member.id, key)
         verb = ACTION_VERBS[key]
         unit = "time" if count == 1 else "times"
         embed.set_footer(text=f"{verb[:1].upper()}{verb[1:]} each other {count:,} {unit}")
 
-    async def _send_action(self, ctx, member: discord.Member, key: str):
-        _, _, templates, self_line = ACTIONS[key]
-        if member.id == ctx.author.id:
-            text = self_line.format(author=ctx.author.mention)
+    async def act(self, client, guild, channel, send, author, member, key):
+        """Post one social action from author to member, with a button to return it."""
+        alone = member.id == author.id
+        if key in ACTIONS:
+            _, _, templates, self_line = ACTIONS[key]
+            gif_category, thumbnail = key, True
         else:
-            text = random.choice(templates).format(author=ctx.author.mention, target=member.mention)
-        embed = make_embed(ctx, None, text, "brand")
-        self._apply_pair_header(ctx, embed, member, key)
-        gif = await self._fetch_gif(key)
-        if gif:
-            embed.set_image(url=gif)
-        else:
-            embed.set_thumbnail(url=member.display_avatar.url)
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
-        if member.id != ctx.author.id and not member.bot:
-            record_task(self.bot, ctx.author.id, "social", ctx.channel)
-
-    async def _send_quip(self, ctx, member: discord.Member, key: str, lines, self_line: str, gif_category: str):
-        if member.id == ctx.author.id:
-            text = self_line.format(target=member.mention)
-        else:
-            text = random.choice(lines).format(target=member.mention)
-        embed = make_embed(ctx, None, text, "brand")
-        self._apply_pair_header(ctx, embed, member, key)
+            templates, self_line, gif_category = QUIPS[key]
+            thumbnail = False
+        line = self_line if alone else random.choice(templates)
+        text = line.format(author=author.mention, target=member.mention)
+        embed = build_embed(client, guild, None, text, "brand")
+        self._apply_pair_header(author, embed, member, key)
         gif = await self._fetch_gif(gif_category)
         if gif:
             embed.set_image(url=gif)
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
-        if member.id != ctx.author.id and not member.bot:
-            record_task(self.bot, ctx.author.id, "social", ctx.channel)
+        elif thumbnail:
+            embed.set_thumbnail(url=member.display_avatar.url)
+        options = {"embed": embed, "allowed_mentions": discord.AllowedMentions(users=[member])}
+        real = not alone and not member.bot
+        if real:
+            options["view"] = ReturnView(self, author, member, key)
+        message = await send(**options)
+        if real:
+            options["view"].message = message
+            record_task(client, author.id, "social", channel)
+
+    async def _act(self, ctx, member, key):
+        await self.act(self.bot, ctx.guild, ctx.channel, ctx.send, ctx.author, member, key)
 
     @commands.hybrid_command(name="hug", **meta("hug"))
     @app_commands.describe(member="Who you want to hug")
     @commands.guild_only()
     async def hug(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "hug")
+        await self._act(ctx, member, "hug")
 
     @commands.hybrid_command(name="slap", **meta("slap"))
     @app_commands.describe(member="Who you want to slap")
     @commands.guild_only()
     async def slap(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "slap")
+        await self._act(ctx, member, "slap")
 
     @commands.hybrid_command(name="poke", **meta("poke"))
     @app_commands.describe(member="Who you want to poke")
     @commands.guild_only()
     async def poke(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "poke")
+        await self._act(ctx, member, "poke")
 
     @commands.hybrid_command(name="pat", **meta("pat"))
     @app_commands.describe(member="Who you want to headpat")
     @commands.guild_only()
     async def pat(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "pat")
+        await self._act(ctx, member, "pat")
 
     @commands.hybrid_command(name="bonk", **meta("bonk"))
     @app_commands.describe(member="Who you want to bonk")
     @commands.guild_only()
     async def bonk(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "bonk")
+        await self._act(ctx, member, "bonk")
 
     @commands.hybrid_command(name="highfive", **meta("highfive"))
     @app_commands.describe(member="Who you want to high-five")
     @commands.guild_only()
     async def highfive(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "highfive")
+        await self._act(ctx, member, "highfive")
 
     @commands.hybrid_command(name="cuddle", **meta("cuddle"))
     @app_commands.describe(member="Who you want to cuddle")
     @commands.guild_only()
     async def cuddle(self, ctx, member: discord.Member):
-        await self._send_action(ctx, member, "cuddle")
+        await self._act(ctx, member, "cuddle")
 
     @commands.hybrid_command(name="roast", **meta("roast"))
     @app_commands.describe(member="Who you want to roast")
     @commands.guild_only()
     async def roast(self, ctx, member: discord.Member):
-        await self._send_quip(
-            ctx, member, "roast", ROASTS,
-            "{target} tried to roast themselves, and honestly? Respect.",
-            "smug",
-        )
+        await self._act(ctx, member, "roast")
 
     @commands.hybrid_command(name="compliment", **meta("compliment"))
     @app_commands.describe(member="Who you want to compliment")
     @commands.guild_only()
     async def compliment(self, ctx, member: discord.Member):
-        await self._send_quip(
-            ctx, member, "compliment", COMPLIMENTS,
-            "{target}, you're doing great today, keep it up!",
-            "smile",
-        )
+        await self._act(ctx, member, "compliment")
 
     @commands.hybrid_command(name="ship", **meta("ship"))
     @app_commands.describe(member="First member", member2="Second member (defaults to you)")

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 
@@ -26,6 +26,10 @@ OPTIONS = {
 }
 
 
+MAX_PLAYLIST = 500  # entries read from one playlist
+UNAVAILABLE = ("[Deleted video]", "[Private video]")
+
+
 class SongError(Exception):
     """A message that is safe to show in Discord."""
 
@@ -41,7 +45,7 @@ class Track:
     @property
     def length(self):
         if not self.duration:
-            return "live"
+            return "live" if self.info else "?"  # playlists don't always give lengths
         minutes, seconds = divmod(int(self.duration), 60)
         hours, minutes = divmod(minutes, 60)
         return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
@@ -85,6 +89,71 @@ async def find_track(query, requester):
     info = await asyncio.to_thread(_extract, _target(query))
     return Track(info.get("title") or "Unknown title", info["webpage_url"],
                  info.get("duration") or 0, requester, info)
+
+
+def _playlist(url):
+    """(playlist link, ID of the video it was opened on or None), or None for a single song."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if (parsed.hostname or "").lower().endswith("soundcloud.com"):
+        return (url, None) if "/sets/" in parsed.path else None
+    params = parse_qs(parsed.query)
+    listed = params.get("list", [""])[0]
+    if not listed:
+        return None
+    video = params.get("v", [None])[0]
+    if parsed.hostname == "youtu.be":
+        video = parsed.path.strip("/") or None
+    if video and listed.startswith("RD"):  # an endless "mix": just play the song
+        return None
+    return f"https://www.youtube.com/playlist?list={listed}", video
+
+
+def _extract_playlist(url):
+    """The playlist's name and entries, without looking up each song."""
+    options = {**OPTIONS, "noplaylist": False, "extract_flat": "in_playlist",
+               "playlistend": MAX_PLAYLIST}
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError as error:
+        logger.warning(f"yt-dlp: {error}")
+        raise SongError("I couldn't load that playlist. Is it public?") from error
+    return info.get("title") or "Playlist", list(info.get("entries") or [])
+
+
+def _entry_track(entry, requester):
+    """A Track still to be looked up, or None if the entry can't be played."""
+    url = entry.get("webpage_url") or entry.get("url") or ""
+    title = entry.get("title") or urlparse(url).path.rstrip("/").split("/")[-1].replace("-", " ")
+    if title in UNAVAILABLE or not url.startswith("http"):
+        return None
+    return Track(title or "Unknown title", url, entry.get("duration") or 0, requester)
+
+
+async def find_tracks(query, requester):
+    """(tracks, playlist name). The name is None when the query is a single song."""
+    target = _target(query)
+    playlist = _playlist(target)
+    if not playlist:
+        return [await find_track(query, requester)], None
+    url, video = playlist
+    name, entries = await asyncio.to_thread(_extract_playlist, url)
+    if video:  # start from the song the link was copied on
+        start = next((i for i, entry in enumerate(entries) if entry.get("id") == video), 0)
+        entries = entries[start:]
+    tracks = [track for entry in entries if (track := _entry_track(entry, requester))]
+    if not tracks:
+        raise SongError("That playlist has no playable songs.")
+    return tracks, name
+
+
+async def load(track):
+    """Fill in the details of a song that came from a playlist."""
+    if track.info is None:
+        found = await find_track(track.url, track.requester)
+        track.title, track.duration, track.info = found.title, found.duration, found.info
 
 
 def open_stream(track):

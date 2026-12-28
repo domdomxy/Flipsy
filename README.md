@@ -22,12 +22,12 @@ Music needs two programs on the computer running the bot. On Windows:
 
 Then open a new terminal and run `pip install -U -r requirements.txt`. Boomer needs the **Connect** and **Speak** permissions.
 
-- `!play <song or link>` - play or queue a song (YouTube search, YouTube or SoundCloud link). Alias `!p`.
+- `!play <song or link>` - play or queue a song (YouTube search, or a YouTube / SoundCloud song or playlist link). Alias `!p`.
 - `!pause`, `!resume`, `!skip` - control playback.
 - `!queue` - show what's playing and what's next, with a menu to play a queued song now and Previous / Next pages. Aliases `!q`, `!np`.
 - `!stop` - clear the queue and leave. Alias `!leave`.
 
-Only members in the bot's voice channel can control it. It leaves after 3 minutes with an empty queue or 1 minute alone. Playlists are not supported.
+Only members in the bot's voice channel can control it. It leaves after 3 minutes with an empty queue or 1 minute alone. A playlist fills the free places in the queue (50 at most); YouTube "mix" links play only the linked song.
 
 If YouTube stops working, update with `pip install -U "yt-dlp[default]"` and restart the bot.
 
@@ -276,7 +276,9 @@ Lockdown needs Administrator to use, and the bot needs Manage Roles plus the per
 ## Warnings and reminders
 
 - `!warn @member reason` records a warning and messages the member. `!warnings @member` lists them; `!warnings remove <number>` and `!warnings clear @member` delete them. Needs **Moderate Members**.
-- `!remind 2h text` sends the reminder later, in the same channel or by DM. `!remind list` and `!remind cancel <number>` manage them.
+- `!remind 2h text` sends the reminder later. Use the buttons under the reply to choose this channel or DM. `!remind list` and `!remind cancel <number>` manage them.
+- Daily and deliver cooldown reminders arrive by DM; cook and hunt ping in the channel. `!reminders` switches each one on or off at any time, including from the bot's DMs.
+- Social commands (hug, roast and so on) have a button that lets the tagged member do it back.
 - Claiming every task on a daily, weekly or monthly list pays a one-time bonus.
 - `gift` and `take` are for the bot owner only.
 
