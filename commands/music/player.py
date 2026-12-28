@@ -6,10 +6,12 @@ from collections import deque
 
 import discord
 
+from core.box import NO_PINGS, box
 from core.ui import build_embed
 
 from .buffer import BufferedSource
-from .source import SongError, close_stream, load, open_stream
+from .cards import song_card
+from .source import SongError, close_stream, open_stream
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +39,9 @@ class Player:
         self.queue.append(track)
         self.added.set()
 
-    async def announce(self, title, description, kind="brand"):
+    async def send(self, view):
         try:
-            await self.channel.send(
-                embed=build_embed(self.bot, self.voice.guild, title, description, kind))
+            await self.channel.send(view=view, allowed_mentions=NO_PINGS)
         except discord.HTTPException as error:
             logger.warning(f"Could not send music message: {error}")
 
@@ -52,14 +53,15 @@ class Player:
                     await asyncio.wait_for(self.added.wait(), IDLE_TIMEOUT)
                 self.current = self.queue.popleft()
                 try:
-                    await load(self.current)
                     await self.play(self.current)
                 except (SongError, discord.ClientException) as error:
                     logger.warning(f"Playback failed: {error}")
-                    await self.announce("Skipped", f"Couldn't play {self.current.link}.", "warning")
+                    await self.send(song_card(self.bot, self.voice.guild, "Skipped: couldn't play",
+                                              self.current, kind="warning"))
                 self.current = None
         except asyncio.TimeoutError:
-            await self.announce("Left the voice channel", "The queue stayed empty.", "info")
+            await self.send(box(build_embed(self.bot, self.voice.guild, "Left the voice channel",
+                                            "The queue stayed empty.", "info")))
         finally:
             await self.close()
 
@@ -79,9 +81,9 @@ class Player:
             source = make_source(stream)
             await asyncio.to_thread(source.wait_until_ready, BUFFER_TIMEOUT)
             self.voice.play(source, after=finished)
-            await self.announce(
-                "Now playing",
-                f"{track.link} `{track.length}`\nRequested by {track.requester}")
+            upcoming = f"Up next: {self.queue[0].title[:80]}" if self.queue else "Nothing queued after this"
+            await self.send(song_card(self.bot, self.voice.guild, "Now playing", track,
+                                      discord.utils.escape_markdown(upcoming)))
             await done.wait()
             if not self.skipped:
                 try:

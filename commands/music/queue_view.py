@@ -1,17 +1,18 @@
-"""The queue menu: pick a song to play now, and page through the list."""
+"""The queue box: the song playing, what's next, and a menu to jump to any of them."""
+import asyncio
 import math
 
 import discord
 
-from core.box import NO_PINGS, container, disable
-from core.ui import build_embed
+from core.box import NO_PINGS, disable
+from core.ui import COLORS
+
+from .cards import details, total_length
 
 PAGE_SIZE = 10
 
 
 class QueueView(discord.ui.LayoutView):
-    """The queue in a box, with its menu and page buttons inside."""
-
     def __init__(self, bot, guild, players, owner_id):
         super().__init__(timeout=180)
         self.bot = bot
@@ -39,49 +40,54 @@ class QueueView(discord.ui.LayoutView):
     def refresh(self, notice=None):
         """Rebuild the box to match the queue as it is now."""
         self.page = max(0, min(self.page, self.page_count() - 1))
-        self.clear_items()
-        rows = []
-        tracks = self.page_tracks()
+        current = self.player.current if self.player else None
+        upcoming, tracks = self.upcoming(), self.page_tracks()
+        items = []
+        if notice:
+            items += [discord.ui.TextDisplay(notice), discord.ui.Separator()]
+        if current:
+            items.append(discord.ui.TextDisplay(f"### Now playing\n**{current.link}**\n{details(current)}"))
+            if current.thumbnail:
+                items += [discord.ui.MediaGallery(discord.MediaGalleryItem(current.thumbnail)),
+                          discord.ui.Separator()]
+        start = self.page * PAGE_SIZE
+        lines = [f"**{number}.** {track.link} `{track.length}`"
+                 for number, track in enumerate(tracks, start=start + 1)]
+        items.append(discord.ui.TextDisplay("### Up next\n" + ("\n".join(lines) or "Nothing else is queued.")))
+        summary = []
+        if upcoming:
+            summary.append(f"{len(upcoming)} song{'s' if len(upcoming) != 1 else ''} waiting")
+            if total_length(upcoming):
+                summary.append(f"{total_length(upcoming)} in total")
+        if self.page_count() > 1:
+            summary.append(f"page {self.page + 1} of {self.page_count()}")
+        if summary:
+            items.append(discord.ui.TextDisplay("-# " + " · ".join(summary)))
         if tracks:
             menu = discord.ui.Select(
-                placeholder="Choose a song to play now",
-                options=[
-                    discord.SelectOption(label=track.title[:100], value=str(id(track)),
-                                         description=f"{track.length} • {track.requester}"[:100])
-                    for track in tracks
-                ],
-            )
+                placeholder="Play a song now",
+                options=[discord.SelectOption(label=track.title[:100], value=str(id(track)),
+                                              description=f"{track.length} · {track.requester}"[:100])
+                         for track in tracks])
             menu.callback = self.choose_song
-            rows.append([menu])
-        rows.append([
-            self.button("Previous", discord.ButtonStyle.secondary, self.previous_page, self.page == 0),
-            self.button("Next", discord.ButtonStyle.primary, self.next_page,
-                        self.page >= self.page_count() - 1),
-        ])
-        self.add_item(container(self.make_embed(notice), bottom=rows))
+            items += [discord.ui.Separator(), discord.ui.ActionRow(menu)]
+        if self.page_count() > 1:
+            items.append(discord.ui.ActionRow(
+                self.button("Previous", self.previous_page, self.page == 0),
+                self.button("Next", self.next_page, self.page >= self.page_count() - 1)))
+        self.clear_items()
+        self.add_item(discord.ui.Container(*items, accent_colour=COLORS["brand"]))
 
-    def button(self, label, style, callback, disabled):
-        button = discord.ui.Button(label=label, style=style, disabled=disabled)
+    def button(self, label, callback, disabled):
+        button = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary, disabled=disabled)
         button.callback = callback
         return button
 
-    def make_embed(self, notice=None):
-        player = self.player
-        lines = [notice, ""] if notice else []
-        if player and player.current:
-            lines += [f"**Now:** {player.current.link} `{player.current.length}`", ""]
-        start = self.page * PAGE_SIZE
-        lines += [f"**{number}.** {track.link} `{track.length}`"
-                  for number, track in enumerate(self.page_tracks(), start=start + 1)]
-        if not self.upcoming():
-            lines.append("Nothing else is queued.")
-        embed = build_embed(self.bot, self.guild, "Queue", "\n".join(lines), "brand")
-        embed.set_footer(text=f"Page {self.page + 1} of {self.page_count()}")
-        return embed
-
     async def update(self, interaction, notice=None):
         self.refresh(notice)
-        await interaction.response.edit_message(view=self, allowed_mentions=NO_PINGS)
+        edit = (interaction.edit_original_response if interaction.response.is_done()
+                else interaction.response.edit_message)
+        await edit(view=self, allowed_mentions=NO_PINGS)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
@@ -102,7 +108,12 @@ class QueueView(discord.ui.LayoutView):
         if track is None:
             await self.update(interaction, "That song is no longer in the queue.")
             return
+        await interaction.response.defer()
         player.play_now(track)
+        for _ in range(20):  # give the player a moment, so the box shows the new song
+            if player.current is track:
+                break
+            await asyncio.sleep(0.1)
         self.page = 0
         await self.update(interaction, f"Playing {track.link} now.")
 
