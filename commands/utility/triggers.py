@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.placeholders import fill, words
 from core.ui import reply
 
 from ..catalog import meta
@@ -297,15 +298,16 @@ class Triggers(commands.Cog):
         if response is None or now - self.last_reply.get(message.channel.id, -REPLY_COOLDOWN) < REPLY_COOLDOWN:
             return
         _, _, kind, value = response
+        here = {"guild": message.guild, "member": message.author, "channel": message.channel}
         if kind == "tag":
             tag = self.store.tag(message.guild.id, value)
             if tag is None or not may_use(message.author, tag[2]):
                 return
-            answer = tag_message(*tag)
+            answer = tag_message(*tag, **here)
         elif kind == "embed":
-            answer = tag_message(**json.loads(value))
+            answer = tag_message(**json.loads(value), **here)
         else:
-            answer = {"content": value, "allowed_mentions": NO_PINGS}
+            answer = {"content": fill(value, words(**here))[:2000], "allowed_mentions": NO_PINGS}
         self.last_reply[message.channel.id] = now
         try:
             await message.reply(mention_author=False, **answer)

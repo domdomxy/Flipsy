@@ -203,7 +203,7 @@ class WebSync:
             old = store.panel_location(guild.id)
             message = None
             if channel:
-                message = await channel.send(embed=panel_embed(self.bot, guild, store),
+                message = await channel.send(embed=panel_embed(self.bot, guild, store, channel),
                                              view=self.tickets.make_panel(guild.id))
             old_channel = old and guild.get_channel(old[0])
             if old_channel:

@@ -3,6 +3,7 @@ import re
 
 import discord
 
+from core.placeholders import fill as fill_words, words as placeholder_words
 from core.ui import build_embed
 
 from .footer import FOOTER_HINT_LIMIT, apply_footer, footer_default, read_footer
@@ -18,18 +19,16 @@ DEFAULTS = {
 }
 
 
-def ticket_embed(bot, guild, store, member, number, subject, details=""):
+def ticket_embed(bot, guild, store, member, number, subject, details="", channel=None, role=None):
     values = {**DEFAULTS, **store.message_values(guild.id)}
-    words = {"number": f"{number:04d}", "user": member.mention, "subject": subject,
-             "details": details, "server": guild.name}
+    extra = {"number": f"{number:04d}", "subject": subject, "details": details}
 
-    def fill(text, **changes):
+    def fill(text, mentions=True):
         # One pass, so a subject that contains "{user}" stays as it was typed.
-        found = {**words, **changes}
-        return re.sub(r"\{(number|user|subject|details|server)\}", lambda m: found[m[1]], text)
+        return fill_words(text, {**placeholder_words(guild, member, channel, role, mentions), **extra})
 
     # Mentions don't work in embed titles, so the title uses the member's name.
-    title = fill(values["title"], user=member.display_name)[:256]
+    title = fill(values["title"], mentions=False)[:256]
     description = re.sub(r"\n{3,}", "\n\n", fill(values["description"])).strip()[:4096]
     embed = build_embed(bot, guild, title, description, "brand")
     if values["color"]:
@@ -37,7 +36,7 @@ def ticket_embed(bot, guild, store, member, number, subject, details=""):
     if values["image"]:
         embed.set_image(url=values["image"])
     # Footers can't show mentions, so {user} is the member's name.
-    apply_footer(embed, values, lambda text: fill(text, user=member.display_name))
+    apply_footer(embed, values, lambda text: fill(text, mentions=False))
     return embed
 
 

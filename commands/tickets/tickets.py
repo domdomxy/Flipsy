@@ -100,7 +100,7 @@ class Tickets(commands.Cog):
             category = (discord.utils.get(guild.categories, name="Tickets")
                         or await guild.create_category("Tickets", reason="Ticket setup"))
         self.store.configure(guild.id, category.id, staff.id)
-        message = await channel.send(embed=panel_embed(self.bot, guild, self.store),
+        message = await channel.send(embed=panel_embed(self.bot, guild, self.store, channel),
                                      view=self.service.make_panel(guild.id))
         self.store.save_panel_location(guild.id, channel.id, message.id)
 

@@ -2,6 +2,7 @@
 import logging
 import discord
 
+from core.placeholders import fill_embed
 from core.ui import build_embed
 
 from .footer import FOOTER_HINT_LIMIT, apply_extras, apply_footer, footer_default, read_footer
@@ -44,7 +45,7 @@ MENU_DESCRIPTION = ("Choose a category from the menu below.\n\n"
                     "You'll either get the answer right away or be able to open a private ticket with our staff.")
 
 
-def panel_embed(bot, guild, store):
+def panel_embed(bot, guild, store, channel=None):
     saved = store.panel_values(guild.id)
     values = {**DEFAULTS, **saved}
     # The edit form saves the default text unchanged, so that counts as not customised.
@@ -58,7 +59,8 @@ def panel_embed(bot, guild, store):
     if values.get("thumbnail"):
         embed.set_thumbnail(url=values["thumbnail"])
     apply_extras(embed, values)
-    apply_footer(embed, values, lambda text: text.replace("{server}", guild.name))
+    apply_footer(embed, values)
+    embed = fill_embed(embed, guild, channel=channel)
     embed.timestamp = None  # the panel stays up, so a posting time means nothing
     return embed
 
@@ -75,7 +77,7 @@ async def refresh_panel(service, guild):
         return False
     try:
         await channel.get_partial_message(location[1]).edit(
-            embed=panel_embed(service.bot, guild, service.store), view=service.make_panel(guild.id))
+            embed=panel_embed(service.bot, guild, service.store, channel), view=service.make_panel(guild.id))
     except discord.NotFound:  # deleted while the bot was offline
         service.store.save_panel_location(guild.id, None, None)
         return False

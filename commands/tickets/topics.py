@@ -7,6 +7,7 @@ import json
 import discord
 
 from core.blacklist import allow_interaction
+from core.placeholders import fill_embed
 from core.ui import build_embed
 
 from .footer import FOOTER_HINT_LIMIT, apply_extras, apply_footer, footer_default, read_footer
@@ -22,7 +23,7 @@ def topic_menu(topics, placeholder):
         for topic in topics[:MAX_TOPICS]])
 
 
-def answer_embed(bot, guild, topic):
+def answer_embed(bot, guild, topic, member=None, channel=None):
     look = json.loads(topic["look"])
     text = topic["answer"] or topic["summary"] or "No information has been added yet."
     embed = build_embed(bot, guild, look.get("title") or topic["name"], text, "brand")
@@ -33,8 +34,8 @@ def answer_embed(bot, guild, topic):
     if look.get("thumbnail"):
         embed.set_thumbnail(url=look["thumbnail"])
     apply_extras(embed, look)
-    apply_footer(embed, look, lambda words: words.replace("{server}", guild.name))
-    return embed
+    apply_footer(embed, look)
+    return fill_embed(embed, guild, member, channel)
 
 
 class StyleForm(discord.ui.Modal, title="Category appearance"):
@@ -100,7 +101,7 @@ async def show_topic(service, interaction, topic_id, open_form):
     # A private reply, so a shared menu never changes under someone else.
     view = OpenTicket(service, topic, open_form) if topic["tickets"] else discord.utils.MISSING
     await interaction.response.send_message(
-        embed=answer_embed(service.bot, interaction.guild, topic), view=view, ephemeral=True)
+        embed=answer_embed(service.bot, interaction.guild, topic, interaction.user, interaction.channel), view=view, ephemeral=True)
 
 
 class OpenTicket(discord.ui.View):

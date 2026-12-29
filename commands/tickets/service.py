@@ -88,7 +88,7 @@ class TicketService:
             self.store.add(channel.id, guild.id, number, member.id, subject)
 
         details = details.strip()[:1000]
-        embed = ticket_embed(self.bot, guild, self.store, member, number, subject, details)
+        embed = ticket_embed(self.bot, guild, self.store, member, number, subject, details, channel, role)
         # Only the opener and the staff role are pinged, never anything typed in the subject.
         await channel.send(f"{member.mention} {role.mention}", embed=embed, view=self.controls,
                            allowed_mentions=discord.AllowedMentions(users=[member], roles=[role]))

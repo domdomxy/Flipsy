@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.placeholders import fill, fill_embed, words
 from core.ui import COLORS, reply
 
 from ..catalog import meta
@@ -37,10 +38,10 @@ def is_embed(title, options):
     return bool(title or set(options) - {"staff"})
 
 
-def tag_message(title, content, options):
+def tag_message(title, content, options, guild=None, member=None, channel=None):
     """Keyword arguments that send a tag."""
     if not is_embed(title, options):
-        return {"content": content, "allowed_mentions": NO_PINGS}
+        return {"content": fill(content, words(guild, member, channel))[:2000], "allowed_mentions": NO_PINGS}
     embed = discord.Embed(title=title or None, description=content, url=options.get("url"),
                           color=int(options["color"], 16) if "color" in options else COLORS["brand"])
     if "author" in options or "authoricon" in options:
@@ -53,7 +54,7 @@ def tag_message(title, content, options):
         embed.set_thumbnail(url=options["thumbnail"])
     for field in options.get("fields", []):
         embed.add_field(name=field["name"] or "\u200b", value=field["value"] or "\u200b", inline=field["inline"])
-    return {"embed": embed, "allowed_mentions": NO_PINGS}
+    return {"embed": fill_embed(embed, guild, member, channel), "allowed_mentions": NO_PINGS}
 
 
 def split_embed(text):
@@ -112,7 +113,7 @@ class Tags(commands.Cog):
         if not may_use(ctx.author, tag[2]):
             await reply(ctx, "Staff only", "Only staff can use this tag.", "warning")
             return
-        await ctx.send(**tag_message(*tag))
+        await ctx.send(**tag_message(*tag, guild=ctx.guild, member=ctx.author, channel=ctx.channel))
 
     @tag.command(name="create", **meta("tag create"))
     @commands.guild_only()
