@@ -6,6 +6,8 @@ import re
 
 import discord
 
+from commands.catalog import CATEGORIES
+from core.gates import SERVER
 from commands.tickets.panel import check_look, panel_embed, refresh_panel
 from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
@@ -45,7 +47,10 @@ class WebSync:
 
     def state(self, guild):
         store = self.tickets.store
+        toggles = self.bot.get_cog("Toggles")
+        rules = toggles.store.rules(guild.id) if toggles else {}
         return {
+            "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
             "tags": [dict(zip(("name", "title", "content"), (name, *self.tags.tag(guild.id, name)[:2])))
                      for name in self.tags.tag_names(guild.id)],
             "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
@@ -71,7 +76,13 @@ class WebSync:
         """Make one change. Returns a message if it was refused."""
         text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
         store = self.tickets.store
-        if kind == "tag_save":
+        if kind == "category_toggle":
+            toggles, category = self.bot.get_cog("Toggles"), text["category"]
+            if toggles is None or category not in CATEGORIES:
+                return "That category can't be changed."
+            _, keys, covered = toggles.find(category)
+            toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
+        elif kind == "tag_save":
             name, content = clean_name(text["name"]), text["content"]
             old = self.tags.tag(guild.id, name)
             if not re.fullmatch(r"[\w-]{1,32}", name) or name in RESERVED:
