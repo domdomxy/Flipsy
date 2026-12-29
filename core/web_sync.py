@@ -105,6 +105,8 @@ class WebSync:
         return {
             "moderation": web_moderation.state(self.bot, guild),
             "rules": {key: on for (scope, key), on in rules.items() if scope == SERVER},
+            "channelRules": {str(channel): {key: on for (scope, key), on in rules.items() if scope == channel}
+                             for channel in {scope for scope, _ in rules if scope != SERVER}},
             "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
             "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))),
                       **self.history(guild, "tags", name))
@@ -203,8 +205,11 @@ class WebSync:
             found = toggles and toggles.find(text["command"])
             if not found:
                 return "That command can't be turned off."
+            channel = int(text.get("channel") or SERVER)
+            if channel != SERVER and guild.get_channel(channel) is None:
+                return "That channel no longer exists."
             _, keys, covered = found
-            toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
+            toggles.store.set(guild.id, channel, keys, covered, text["enabled"] == "1")
         elif kind == "tag_save":
             name, content = clean_name(text["name"]), text["content"]
             old = self.tags.tag(guild.id, name)
