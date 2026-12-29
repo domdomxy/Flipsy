@@ -14,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_cosmetics, web_moderation, web_preview
+from core import web_reminders, web_cosmetics, web_moderation, web_preview
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,7 @@ class WebSync:
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
+                    await self.publish("reminders", web_reminders.state(self.bot))
                     for guild in self.bot.guilds:
                         await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
                         await self.publish(f"state:{guild.id}", self.state(guild))
@@ -138,6 +139,12 @@ class WebSync:
             data = action["data"]
             message = web_cosmetics.choose(guild, int(data["by"]), data["kind"], data["key"])
             await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
+            await self.bot.prefixes._remote("SET", f"notice:{guild.id}:{data['by']}", message, "EX", 60)
+            return
+        if action["type"].startswith("reminder_"):
+            data = action["data"]
+            message = web_reminders.change(self.bot, guild, action["type"], data)
+            await self.publish("reminders", web_reminders.state(self.bot))
             await self.bot.prefixes._remote("SET", f"notice:{guild.id}:{data['by']}", message, "EX", 60)
             return
         try:

@@ -14,6 +14,7 @@ from .config import EXTENSIONS
 from .prefixes import PrefixStore
 from .ratelimit import RateLimit
 from .visibility import is_private
+from .website import suggest_website
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ class Boomer(commands.Bot):
 
     async def setup_hook(self):
         started = time.perf_counter()
+        self.add_listener(suggest_website, "on_command_completion")
         for extension in EXTENSIONS:
             await self.load_extension(extension)
             logger.debug("Loaded %s", extension)
