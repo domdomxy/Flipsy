@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 
 import discord
 
@@ -13,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_cosmetics
+from core import web_cosmetics, web_preview
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ class WebSync:
     def __init__(self, bot):
         self.bot = bot
         self.tags = TagStore()
+        self.fast_until = 0  # check often while someone is trying looks on the website
         self.sent = {}  # key -> last value written, so unchanged data costs nothing
 
     @property
@@ -65,18 +67,21 @@ class WebSync:
 
     async def run(self, seconds=10):
         await self.bot.wait_until_ready()
+        next_publish = 0
         while True:
             try:
                 for raw in await self.bot.prefixes._remote("LPOP", "actions", 20) or []:
                     await self.apply(json.loads(raw))
-                await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
-                await self.publish("cosmetics", web_cosmetics.catalog())
-                for guild in self.bot.guilds:
-                    await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
-                    await self.publish(f"state:{guild.id}", self.state(guild))
+                if time.monotonic() >= next_publish:
+                    next_publish = time.monotonic() + seconds
+                    await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                    await self.publish("cosmetics", web_cosmetics.catalog())
+                    for guild in self.bot.guilds:
+                        await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
+                        await self.publish(f"state:{guild.id}", self.state(guild))
             except Exception:  # one bad change must not stop the sync
                 logger.exception("Website sync failed")
-            await asyncio.sleep(seconds)
+            await asyncio.sleep(1 if time.monotonic() < self.fast_until else seconds)
 
     async def publish(self, key, value):
         text = json.dumps(value)
@@ -116,6 +121,12 @@ class WebSync:
     async def apply(self, action):
         guild = self.bot.get_guild(int(action["guild"]))
         if guild is None:
+            return
+        if action["type"] == "preview":
+            data = action["data"]
+            self.fast_until = time.monotonic() + 120
+            image = await web_preview.render(self.bot, guild, int(data["by"]), data)
+            await self.bot.prefixes._remote("SET", f"preview:{data['by']}:{data['id']}", image, "EX", 60)
             return
         if action["type"] == "cosmetic":  # a member's own change, so the reply goes only to them
             data = action["data"]
