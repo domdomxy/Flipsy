@@ -1,0 +1,152 @@
+"""Applies changes made on the website and publishes what the website shows."""
+import asyncio
+import json
+import logging
+import re
+
+import discord
+
+from commands.tickets.panel import check_look, panel_embed, refresh_panel
+from commands.tickets.topics import MAX_TOPICS
+from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
+from commands.utility.tags_store import TagStore
+from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
+
+logger = logging.getLogger(__name__)
+
+
+class WebSync:
+    def __init__(self, bot):
+        self.bot = bot
+        self.tags = TagStore()
+        self.sent = {}  # key -> last value written, so unchanged data costs nothing
+
+    @property
+    def tickets(self):
+        return next((cog.service for cog in self.bot.cogs.values() if hasattr(cog, "service")), None)
+
+    async def run(self, seconds=10):
+        await self.bot.wait_until_ready()
+        while True:
+            try:
+                for raw in await self.bot.prefixes._remote("LPOP", "actions", 20) or []:
+                    await self.apply(json.loads(raw))
+                await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                for guild in self.bot.guilds:
+                    await self.publish(f"state:{guild.id}", self.state(guild))
+            except Exception:  # one bad change must not stop the sync
+                logger.exception("Website sync failed")
+            await asyncio.sleep(seconds)
+
+    async def publish(self, key, value):
+        text = json.dumps(value)
+        if self.sent.get(key) != text and await self.bot.prefixes._remote("SET", key, text) is not None:
+            self.sent[key] = text
+
+    def state(self, guild):
+        store = self.tickets.store
+        return {
+            "tags": [dict(zip(("name", "title", "content"), (name, *self.tags.tag(guild.id, name)[:2])))
+                     for name in self.tags.tag_names(guild.id)],
+            "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
+                         for row in self.tags.triggers(guild.id)],
+            "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets")}
+                       for row in store.topics(guild.id)],
+            "panel": store.panel_values(guild.id),
+            "posted": str((store.panel_location(guild.id) or [""])[0]),
+            "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
+        }
+
+    async def apply(self, action):
+        guild = self.bot.get_guild(int(action["guild"]))
+        if guild is None:
+            return
+        try:
+            problem = await self.change(guild, action["type"], action["data"])
+        except discord.HTTPException as error:
+            problem = f"Discord refused the change: {error.text}"
+        await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
+
+    async def change(self, guild, kind, data):
+        """Make one change. Returns a message if it was refused."""
+        text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
+        store = self.tickets.store
+        if kind == "tag_save":
+            name, content = clean_name(text["name"]), text["content"]
+            old = self.tags.tag(guild.id, name)
+            if not re.fullmatch(r"[\w-]{1,32}", name) or name in RESERVED:
+                return "Tag names use 1 to 32 letters, numbers, - or _, and can't be command words."
+            if not content or len(content) > MAX_TEXT or len(text["title"]) > 256:
+                return "The tag text or title has the wrong length."
+            if old is None and len(self.tags.tag_names(guild.id)) >= MAX_TAGS:
+                return "This server has too many tags."
+            self.tags.save_tag(guild.id, name, text["title"], content, old[2] if old else None)
+        elif kind == "tag_delete":
+            self.tags.delete_tag(guild.id, text["name"])
+            self.bot.dispatch("triggers_changed", guild.id)  # its triggers went with it
+        elif kind in ("trigger_save", "trigger_delete"):
+            phrase, action = normalize(text["phrase"]), text["action"]
+            if kind == "trigger_delete":
+                self.tags.run("DELETE FROM triggers WHERE guild_id = ? AND phrase = ? AND action = ?",
+                              guild.id, phrase, action)
+            else:
+                value, how = text["value"], "emoji"
+                if action == "respond":
+                    how = text["kind"]
+                    value = clean_name(value) if how == "tag" else value
+                if action not in ("react", "respond") or how not in ("emoji", "text", "tag"):
+                    return "Unknown trigger type."
+                if not 2 <= len(phrase) <= 100 or not 0 < len(value) <= 2000:
+                    return "The phrase or response has the wrong length."
+                if how == "emoji" and not is_usable_emoji(value):
+                    return "Flipsy can't react with that emoji."
+                if how == "tag" and self.tags.tag(guild.id, value) is None:
+                    return "That tag doesn't exist."
+                rows = {(row[0], row[1]) for row in self.tags.triggers(guild.id)}
+                if (phrase, action) not in rows and len(rows) >= MAX_TRIGGERS:
+                    return "This server has too many triggers."
+                self.tags.save_trigger(guild.id, phrase, action, how, value)
+            self.bot.dispatch("triggers_changed", guild.id)
+        elif kind in ("topic_save", "topic_delete"):
+            topic_id = int(text["id"]) if text.get("id") else None
+            if kind == "topic_delete":
+                store.remove_topic(guild.id, topic_id)
+            else:
+                tickets = text.get("tickets") == "on"
+                if not 0 < len(text["name"]) <= 80 or len(text["summary"]) > 100 or len(text["answer"]) > 4000:
+                    return "A category field has the wrong length."
+                if not tickets and not text["answer"]:
+                    return "Without tickets, the category needs some information to show."
+                if topic_id is None and len(store.topics(guild.id)) >= MAX_TOPICS:
+                    return "This server has too many categories."
+                store.save_topic(guild.id, text["name"], text["summary"], text["answer"], tickets, topic_id)
+            await refresh_panel(self.tickets, guild)
+        elif kind == "panel_save":
+            color, image, problem = check_look(text["color"], text["image"])
+            if problem:
+                return problem
+            values = {**store.panel_values(guild.id), "color": color, "image": image}
+            for key, limit in (("title", 256), ("description", 2000), ("button", 80)):
+                if text[key]:
+                    values[key] = text[key][:limit]
+                else:
+                    values.pop(key, None)
+            store.save_panel_values(guild.id, values)
+            await refresh_panel(self.tickets, guild)
+        elif kind in ("panel_post", "panel_remove"):
+            channel = guild.get_channel(int(text["channel"])) if kind == "panel_post" else None
+            settings = store.settings(guild.id)
+            if kind == "panel_post" and (channel is None or not settings or not settings["category_id"]):
+                return "Run the ticket setup command in Discord first, then pick a channel."
+            old = store.panel_location(guild.id)
+            message = None
+            if channel:
+                message = await channel.send(embed=panel_embed(self.bot, guild, store),
+                                             view=self.tickets.make_panel(guild.id))
+            old_channel = old and guild.get_channel(old[0])
+            if old_channel:
+                try:
+                    await old_channel.get_partial_message(old[1]).delete()
+                except discord.NotFound:
+                    pass
+            store.save_panel_location(guild.id, channel and channel.id, message and message.id)
