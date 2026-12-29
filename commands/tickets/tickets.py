@@ -26,8 +26,8 @@ class Tickets(commands.Cog):
 
     async def cog_load(self):
         self.panel = PanelView(self.service, persistent=True)
-        self.service.make_panel = lambda guild_id: PanelView(
-            self.service, button_label(self.store, guild_id), self.store.topics(guild_id))
+        self.service.make_panel = lambda guild_id, slot=1: PanelView(
+            self.service, button_label(self.store, guild_id, slot), self.store.topics(guild_id))
         self.service.controls = TicketControls(self.service)
         self.service.closed_controls = ClosedControls(self.service)
         for view in (self.panel, self.service.controls, self.service.closed_controls):
@@ -45,9 +45,10 @@ class Tickets(commands.Cog):
 
     def forget_panel(self, guild_id, message_ids):
         """Stop tracking the panel once its message is deleted."""
-        location = guild_id and self.store.panel_location(guild_id)
-        if location and location[1] in message_ids:
-            self.store.save_panel_location(guild_id, None, None)
+        for slot in (1, 2, 3) if guild_id else ():
+            location = self.store.panel_location(guild_id, slot)
+            if location and location[1] in message_ids:
+                self.store.save_panel_location(guild_id, None, None, slot)
 
     @commands.Cog.listener()
     async def on_raw_message_delete(self, payload):

@@ -45,8 +45,8 @@ MENU_DESCRIPTION = ("Choose a category from the menu below.\n\n"
                     "You'll either get the answer right away or be able to open a private ticket with our staff.")
 
 
-def panel_embed(bot, guild, store, channel=None):
-    saved = store.panel_values(guild.id)
+def panel_embed(bot, guild, store, channel=None, slot=1):
+    saved = store.panel_values(guild.id, slot)
     values = {**DEFAULTS, **saved}
     # The edit form saves the default text unchanged, so that counts as not customised.
     if store.topics(guild.id) and values["description"] == DEFAULTS["description"]:
@@ -65,26 +65,32 @@ def panel_embed(bot, guild, store, channel=None):
     return embed
 
 
-def button_label(store, guild_id):
-    return store.panel_values(guild_id).get("button") or DEFAULTS["button"]
+def button_label(store, guild_id, slot=1):
+    return store.panel_values(guild_id, slot).get("button") or DEFAULTS["button"]
 
 
-async def refresh_panel(service, guild):
-    """Apply the saved look to the posted panel. Returns False if it can't be found."""
-    location = service.store.panel_location(guild.id)
-    channel = location and guild.get_channel(location[0])
-    if channel is None:
-        return False
-    try:
-        await channel.get_partial_message(location[1]).edit(
-            embed=panel_embed(service.bot, guild, service.store, channel), view=service.make_panel(guild.id))
-    except discord.NotFound:  # deleted while the bot was offline
-        service.store.save_panel_location(guild.id, None, None)
-        return False
-    except discord.HTTPException as error:
-        logger.warning(f"Could not update the ticket panel in {channel.id}: {error}")
-        return False
-    return True
+async def refresh_panel(service, guild, only=None):
+    """Apply the saved looks to the posted panels. Returns False if one can't be updated."""
+    updated = True
+    for slot in (only,) if only else (1, 2, 3):
+        location = service.store.panel_location(guild.id, slot)
+        if location is None:
+            continue
+        channel = guild.get_channel(location[0])
+        if channel is None:
+            updated = False
+            continue
+        try:
+            await channel.get_partial_message(location[1]).edit(
+                embed=panel_embed(service.bot, guild, service.store, channel, slot),
+                view=service.make_panel(guild.id, slot))
+        except discord.NotFound:  # deleted while the bot was offline
+            service.store.save_panel_location(guild.id, None, None, slot)
+            updated = False
+        except discord.HTTPException as error:
+            logger.warning(f"Could not update the ticket panel in {channel.id}: {error}")
+            updated = False
+    return updated
 
 
 class PanelForm(discord.ui.Modal, title="Edit the ticket panel"):

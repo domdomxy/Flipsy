@@ -65,7 +65,10 @@ class PanelView(discord.ui.View):
     async def pick(self, interaction):
         await show_topic(self.service, interaction, int(self.menu.values[0]), SubjectForm)
         try:  # clear the choice, so the same category can be picked again
-            await interaction.message.edit(view=self.service.make_panel(interaction.guild.id))
+            guild_id = interaction.guild.id
+            slot = next((n for n in (2, 3) if (self.service.store.panel_location(guild_id, n) or (0, 0))[1]
+                         == interaction.message.id), 1)
+            await interaction.message.edit(view=self.service.make_panel(guild_id, slot))
         except discord.HTTPException:
             pass
 

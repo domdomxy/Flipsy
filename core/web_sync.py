@@ -92,8 +92,9 @@ class WebSync:
                          for row in self.tags.triggers(guild.id)],
             "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets", "look")}
                        for row in store.topics(guild.id)],
-            "panel": store.panel_values(guild.id),
-            "posted": str((store.panel_location(guild.id) or [""])[0]),
+            "panels": [{**store.panel_values(guild.id, slot), "slot": slot,
+                        "posted": str((store.panel_location(guild.id, slot) or [""])[0])}
+                       for slot in store.panel_slots(guild.id)],
             "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
         }
 
@@ -106,6 +107,45 @@ class WebSync:
         except discord.HTTPException as error:
             problem = f"Discord refused the change: {error.text}"
         await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
+
+    async def change_panel(self, guild, kind, text):
+        store = self.tickets.store
+        slots = store.panel_slots(guild.id)
+        slot = int(text.get("slot") or 0) or next((n for n in (1, 2, 3) if n not in slots), 0)
+        if slot not in (1, 2, 3):
+            return "You can have up to 3 panels."
+        old = store.panel_location(guild.id, slot)
+        channel = None
+        if kind == "panel_save":
+            title, options, problem = read_embed(text)
+            if problem:
+                return problem
+            values = {**ticket_look(options), "title": title, "color": options.get("color", ""),
+                      "image": options.get("image", "")}
+            for key, limit in (("description", 2000), ("button", 80)):
+                values[key] = text.get(key, "")[:limit]
+            store.save_panel_values(guild.id, {key: value for key, value in values.items() if value}, slot)
+            if text.get("channel"):
+                channel = guild.get_channel(int(text["channel"]))
+                settings = store.settings(guild.id)
+                if channel is None or not settings or not settings["category_id"]:
+                    return "Saved, but not posted. Run the ticket setup command in Discord first."
+                if old and old[0] == channel.id and await refresh_panel(self.tickets, guild, slot):
+                    return None
+        message = None
+        if channel:
+            message = await channel.send(embed=panel_embed(self.bot, guild, store, channel, slot),
+                                         view=self.tickets.make_panel(guild.id, slot))
+        old_channel = old and guild.get_channel(old[0])
+        if old_channel:
+            try:
+                await old_channel.get_partial_message(old[1]).delete()
+            except discord.NotFound:
+                pass
+        if kind == "panel_delete":
+            store.delete_panel(guild.id, slot)
+        else:
+            store.save_panel_location(guild.id, channel and channel.id, message and message.id, slot)
 
     async def change(self, guild, kind, data):
         """Make one change. Returns a message if it was refused."""
@@ -185,30 +225,5 @@ class WebSync:
                 saved = store.save_topic(guild.id, text["name"], text["summary"], text["answer"], tickets, topic_id)
                 store.save_topic_look(guild.id, saved, {**ticket_look(options), "title": title})
             await refresh_panel(self.tickets, guild)
-        elif kind == "panel_save":
-            title, options, problem = read_embed(text)
-            if problem:
-                return problem
-            values = {**ticket_look(options), "title": title, "color": options.get("color", ""),
-                      "image": options.get("image", "")}
-            for key, limit in (("description", 2000), ("button", 80)):
-                values[key] = text.get(key, "")[:limit]
-            store.save_panel_values(guild.id, {key: value for key, value in values.items() if value})
-            await refresh_panel(self.tickets, guild)
-        elif kind in ("panel_post", "panel_remove"):
-            channel = guild.get_channel(int(text["channel"])) if kind == "panel_post" else None
-            settings = store.settings(guild.id)
-            if kind == "panel_post" and (channel is None or not settings or not settings["category_id"]):
-                return "Run the ticket setup command in Discord first, then pick a channel."
-            old = store.panel_location(guild.id)
-            message = None
-            if channel:
-                message = await channel.send(embed=panel_embed(self.bot, guild, store, channel),
-                                             view=self.tickets.make_panel(guild.id))
-            old_channel = old and guild.get_channel(old[0])
-            if old_channel:
-                try:
-                    await old_channel.get_partial_message(old[1]).delete()
-                except discord.NotFound:
-                    pass
-            store.save_panel_location(guild.id, channel and channel.id, message and message.id)
+        elif kind in ("panel_save", "panel_delete"):
+            return await self.change_panel(guild, kind, text)

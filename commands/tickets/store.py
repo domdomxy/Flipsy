@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS tickets (channel_id INTEGER PRIMARY KEY, guild_id INT
 CREATE TABLE IF NOT EXISTS messages (guild_id INTEGER PRIMARY KEY, look TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panels (guild_id INTEGER PRIMARY KEY, channel_id INTEGER, message_id INTEGER,
     look TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS extra_panels (guild_id INTEGER NOT NULL, slot INTEGER NOT NULL, channel_id INTEGER,
+    message_id INTEGER, look TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (guild_id, slot));
 CREATE TABLE IF NOT EXISTS topics (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
     name TEXT NOT NULL, summary TEXT NOT NULL, answer TEXT NOT NULL, tickets INTEGER NOT NULL);
 """
@@ -75,23 +77,49 @@ class TicketStore:
         """Stop new tickets. The counter and existing tickets are kept."""
         self._run("UPDATE settings SET category_id = NULL WHERE guild_id = ?", guild_id)
 
-    def panel_values(self, guild_id):
+    # Panel 1 is the one the Discord commands manage; the website can add two more.
+    @staticmethod
+    def _panel(guild_id, slot):
+        if slot == 1:
+            return "panels", "guild_id = ?", (guild_id,)
+        return "extra_panels", "guild_id = ? AND slot = ?", (guild_id, slot)
+
+    def _panel_row(self, guild_id, slot):
+        table, where, keys = self._panel(guild_id, slot)
+        rows = self._run(f"SELECT * FROM {table} WHERE {where}", *keys)
+        return rows[0] if rows else None
+
+    def _save_panel(self, guild_id, slot, **columns):
+        table, where, keys = self._panel(guild_id, slot)
+        if not self._panel_row(guild_id, slot):
+            names = "guild_id" if slot == 1 else "guild_id, slot"
+            self._run(f"INSERT INTO {table} ({names}) VALUES ({', '.join('?' * len(keys))})", *keys)
+        changes = ", ".join(f"{name} = ?" for name in columns)
+        self._run(f"UPDATE {table} SET {changes} WHERE {where}", *columns.values(), *keys)
+
+    def panel_values(self, guild_id, slot=1):
         """Only what staff changed; anything missing uses the default."""
-        rows = self._run("SELECT look FROM panels WHERE guild_id = ?", guild_id)
-        return json.loads(rows[0]["look"]) if rows else {}
+        row = self._panel_row(guild_id, slot)
+        return json.loads(row["look"]) if row else {}
 
-    def save_panel_values(self, guild_id, values):
-        self._run("INSERT INTO panels (guild_id, look) VALUES (?, ?) "
-                  "ON CONFLICT(guild_id) DO UPDATE SET look = excluded.look", guild_id, json.dumps(values))
+    def save_panel_values(self, guild_id, values, slot=1):
+        self._save_panel(guild_id, slot, look=json.dumps(values))
 
-    def panel_location(self, guild_id):
-        rows = self._run("SELECT channel_id, message_id FROM panels WHERE guild_id = ?", guild_id)
-        return tuple(rows[0]) if rows and rows[0]["message_id"] else None
+    def panel_location(self, guild_id, slot=1):
+        row = self._panel_row(guild_id, slot)
+        return (row["channel_id"], row["message_id"]) if row and row["message_id"] else None
 
-    def save_panel_location(self, guild_id, channel_id, message_id):
-        self._run("INSERT INTO panels (guild_id, channel_id, message_id) VALUES (?, ?, ?) "
-                  "ON CONFLICT(guild_id) DO UPDATE SET channel_id = excluded.channel_id, "
-                  "message_id = excluded.message_id", guild_id, channel_id, message_id)
+    def save_panel_location(self, guild_id, channel_id, message_id, slot=1):
+        self._save_panel(guild_id, slot, channel_id=channel_id, message_id=message_id)
+
+    def panel_slots(self, guild_id):
+        """The panels that exist: customised, posted or both."""
+        return [slot for slot in (1, 2, 3)
+                if self.panel_values(guild_id, slot) or self.panel_location(guild_id, slot)]
+
+    def delete_panel(self, guild_id, slot):
+        table, where, keys = self._panel(guild_id, slot)
+        self._run(f"DELETE FROM {table} WHERE {where}", *keys)
 
     def message_values(self, guild_id):
         rows = self._run("SELECT look FROM messages WHERE guild_id = ?", guild_id)
