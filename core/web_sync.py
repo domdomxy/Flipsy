@@ -1,0 +1,234 @@
+"""Applies changes made on the website and publishes what the website shows."""
+import asyncio
+import json
+import logging
+import re
+
+import discord
+
+from commands.catalog import CATEGORIES
+from core.gates import SERVER
+from commands.tickets.panel import check_look, panel_embed, refresh_panel
+from commands.tickets.topics import MAX_TOPICS
+from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
+from commands.utility.tags_store import TagStore
+from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
+
+logger = logging.getLogger(__name__)
+
+
+def read_embed(text):
+    """(title, options, problem) from the website's embed form."""
+    options = {}
+    color, _, problem = check_look(text.get("color", ""), "")
+    if color:
+        options["color"] = color
+    for key in ("url", "authoricon", "footericon", "image", "thumbnail"):
+        if text.get(key):
+            _, options[key], link_problem = check_look("", text[key])
+            problem = problem or (link_problem and "Use links starting with https://.")
+    for key in ("author", "footer"):
+        if text.get(key):
+            options[key] = text[key]
+    title = text.get("title", "")
+    fields = [{"name": str(f.get("name", "")).strip(), "value": str(f.get("value", "")).strip(),
+               "inline": bool(f.get("inline"))} for f in json.loads(text.get("fields") or "[]")]
+    fields = [f for f in fields if f["name"] or f["value"]]
+    if fields:
+        options["fields"] = fields
+    if len(title) > 256 or any(len(options.get(k, "")) > 256 for k in ("author", "footer")):
+        problem = "Title, author and footer can use at most 256 characters."
+    elif len(fields) > 25 or any(len(f["name"]) > 256 or len(f["value"]) > 1024 for f in fields):
+        problem = "Use up to 25 fields, with 256 character titles and 1024 character descriptions."
+    elif len(title) + sum(len(f["name"]) + len(f["value"]) for f in fields) > 3500:
+        problem = "The fields are too long for one Discord embed."
+    return title, options, problem
+
+
+def ticket_look(options):
+    """The ticket code spells the footer icon footer_icon."""
+    if "footericon" in options:
+        options["footer_icon"] = options.pop("footericon")
+    return options
+
+
+class WebSync:
+    def __init__(self, bot):
+        self.bot = bot
+        self.tags = TagStore()
+        self.sent = {}  # key -> last value written, so unchanged data costs nothing
+
+    @property
+    def tickets(self):
+        return next((cog.service for cog in self.bot.cogs.values() if hasattr(cog, "service")), None)
+
+    async def run(self, seconds=10):
+        await self.bot.wait_until_ready()
+        while True:
+            try:
+                for raw in await self.bot.prefixes._remote("LPOP", "actions", 20) or []:
+                    await self.apply(json.loads(raw))
+                await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                for guild in self.bot.guilds:
+                    await self.publish(f"state:{guild.id}", self.state(guild))
+            except Exception:  # one bad change must not stop the sync
+                logger.exception("Website sync failed")
+            await asyncio.sleep(seconds)
+
+    async def publish(self, key, value):
+        text = json.dumps(value)
+        if self.sent.get(key) != text and await self.bot.prefixes._remote("SET", key, text) is not None:
+            self.sent[key] = text
+
+    def state(self, guild):
+        store = self.tickets.store
+        toggles = self.bot.get_cog("Toggles")
+        rules = toggles.store.rules(guild.id) if toggles else {}
+        return {
+            "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
+            "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))))
+                     for name in self.tags.tag_names(guild.id)],
+            "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
+                         for row in self.tags.triggers(guild.id)],
+            "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets", "look")}
+                       for row in store.topics(guild.id)],
+            "panels": [{**store.panel_values(guild.id, slot), "slot": slot,
+                        "posted": str((store.panel_location(guild.id, slot) or [""])[0])}
+                       for slot in store.panel_slots(guild.id)],
+            "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
+        }
+
+    async def apply(self, action):
+        guild = self.bot.get_guild(int(action["guild"]))
+        if guild is None:
+            return
+        try:
+            problem = await self.change(guild, action["type"], action["data"])
+        except discord.HTTPException as error:
+            problem = f"Discord refused the change: {error.text}"
+        await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
+
+    async def change_panel(self, guild, kind, text):
+        store = self.tickets.store
+        slots = store.panel_slots(guild.id)
+        slot = int(text.get("slot") or 0) or next((n for n in (1, 2, 3) if n not in slots), 0)
+        if slot not in (1, 2, 3):
+            return "You can have up to 3 panels."
+        old = store.panel_location(guild.id, slot)
+        channel = None
+        if kind == "panel_save":
+            title, options, problem = read_embed(text)
+            if problem:
+                return problem
+            values = {**ticket_look(options), "title": title, "color": options.get("color", ""),
+                      "image": options.get("image", "")}
+            for key, limit in (("description", 2000), ("button", 80)):
+                values[key] = text.get(key, "")[:limit]
+            store.save_panel_values(guild.id, {key: value for key, value in values.items() if value}, slot)
+            if text.get("channel"):
+                channel = guild.get_channel(int(text["channel"]))
+                settings = store.settings(guild.id)
+                if channel is None or not settings or not settings["category_id"]:
+                    return "Saved, but not posted. Run the ticket setup command in Discord first."
+                allowed = channel.permissions_for(guild.me)
+                missing = [name.replace("_", " ").title() for name in ("view_channel", "send_messages", "embed_links")
+                           if not getattr(allowed, name)]
+                if missing:
+                    return f"Saved, but not posted. Flipsy needs {', '.join(missing)} in #{channel.name}."
+                if old and old[0] == channel.id and await refresh_panel(self.tickets, guild, slot):
+                    return None
+        message = None
+        if channel:
+            message = await channel.send(embed=panel_embed(self.bot, guild, store, channel, slot),
+                                         view=self.tickets.make_panel(guild.id, slot))
+        old_channel = old and guild.get_channel(old[0])
+        if old_channel:
+            try:
+                await old_channel.get_partial_message(old[1]).delete()
+            except discord.NotFound:
+                pass
+        if kind == "panel_delete":
+            store.delete_panel(guild.id, slot)
+        else:
+            store.save_panel_location(guild.id, channel and channel.id, message and message.id, slot)
+
+    async def change(self, guild, kind, data):
+        """Make one change. Returns a message if it was refused."""
+        text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
+        store = self.tickets.store
+        if kind == "category_toggle":
+            toggles, category = self.bot.get_cog("Toggles"), text["category"]
+            if toggles is None or category not in CATEGORIES:
+                return "That category can't be changed."
+            _, keys, covered = toggles.find(category)
+            toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
+        elif kind == "tag_save":
+            name, content = clean_name(text["name"]), text["content"]
+            old = self.tags.tag(guild.id, name)
+            if not re.fullmatch(r"[\w-]{1,32}", name) or name in RESERVED:
+                return "Tag names use 1 to 32 letters, numbers, - or _, and can't be command words."
+            if not content or len(content) > MAX_TEXT or len(text.get("title", "")) > 256:
+                return "The tag text or title has the wrong length."
+            if old is None and len(self.tags.tag_names(guild.id)) >= MAX_TAGS:
+                return "This server has too many tags."
+            title, options = "", {}
+            if text.get("embed") == "on":
+                title, options, problem = read_embed(text)
+                if problem:
+                    return problem
+                options.setdefault("color", "5865F2")
+            if text.get("access") == "staff":
+                options["staff"] = True
+            self.tags.save_tag(guild.id, name, title, content, options)
+        elif kind == "tag_delete":
+            self.tags.delete_tag(guild.id, text["name"])
+            self.bot.dispatch("triggers_changed", guild.id)  # its triggers went with it
+        elif kind in ("trigger_save", "trigger_delete"):
+            phrase, action = normalize(text["phrase"]), text["action"]
+            if kind == "trigger_delete":
+                self.tags.run("DELETE FROM triggers WHERE guild_id = ? AND phrase = ? AND action = ?",
+                              guild.id, phrase, action)
+            else:
+                value, how = text["value"], "emoji"
+                if action == "respond":
+                    how = text["kind"]
+                    value = clean_name(value) if how == "tag" else value
+                if action not in ("react", "respond") or how not in ("emoji", "text", "tag", "embed"):
+                    return "Unknown trigger type."
+                if not 2 <= len(phrase) <= 100 or not 0 < len(value) <= 2000:
+                    return "The phrase or response has the wrong length."
+                if how == "embed":
+                    title, options, problem = read_embed(text)
+                    if problem:
+                        return problem
+                    options.setdefault("color", "5865F2")
+                    value = json.dumps({"title": title, "content": value, "options": options})
+                if how == "emoji" and not is_usable_emoji(value):
+                    return "Flipsy can't react with that emoji."
+                if how == "tag" and self.tags.tag(guild.id, value) is None:
+                    return "That tag doesn't exist."
+                rows = {(row[0], row[1]) for row in self.tags.triggers(guild.id)}
+                if (phrase, action) not in rows and len(rows) >= MAX_TRIGGERS:
+                    return "This server has too many triggers."
+                self.tags.save_trigger(guild.id, phrase, action, how, value)
+            self.bot.dispatch("triggers_changed", guild.id)
+        elif kind in ("topic_save", "topic_delete"):
+            topic_id = int(text["id"]) if text.get("id") else None
+            if kind == "topic_delete":
+                store.remove_topic(guild.id, topic_id)
+            else:
+                tickets = text.get("tickets") == "on"
+                if not 0 < len(text["name"]) <= 80 or len(text["summary"]) > 100 or len(text["answer"]) > 4000:
+                    return "A category field has the wrong length."
+                if not tickets and not text["answer"]:
+                    return "Without tickets, the category needs some information to show."
+                if topic_id is None and len(store.topics(guild.id)) >= MAX_TOPICS:
+                    return "This server has too many categories."
+                title, options, problem = read_embed(text)
+                if problem:
+                    return problem
+                saved = store.save_topic(guild.id, text["name"], text["summary"], text["answer"], tickets, topic_id)
+                store.save_topic_look(guild.id, saved, {**ticket_look(options), "title": title})
+            await refresh_panel(self.tickets, guild)
+        elif kind in ("panel_save", "panel_delete"):
+            return await self.change_panel(guild, kind, text)
