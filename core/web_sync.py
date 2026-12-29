@@ -14,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_cosmetics, web_preview
+from core import web_cosmetics, web_moderation, web_preview
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,7 @@ class WebSync:
         toggles = self.bot.get_cog("Toggles")
         rules = toggles.store.rules(guild.id) if toggles else {}
         return {
+            "moderation": web_moderation.state(self.bot, guild),
             "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
             "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))),
                       **self.history(guild, "tags", name))
@@ -188,7 +189,9 @@ class WebSync:
         """Make one change. Returns a message if it was refused."""
         text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
         store = self.tickets.store
-        if kind == "category_toggle":
+        if kind in ("modlog_save", "antispam_save", "antiraid_save"):
+            return web_moderation.save(self.bot, guild, kind, text)
+        elif kind == "category_toggle":
             toggles, category = self.bot.get_cog("Toggles"), text["category"]
             if toggles is None or category not in CATEGORIES:
                 return "That category can't be changed."
