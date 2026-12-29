@@ -76,6 +76,7 @@ class WebSync:
                     next_publish = time.monotonic() + seconds
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("owners", await web_owner.owner_ids(self.bot))
+                    await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                     await self.publish("owner:servers", web_owner.servers(self.bot))
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
@@ -128,6 +129,13 @@ class WebSync:
         }
 
     async def apply(self, action):
+        if action["type"] == "blacklist":  # not tied to a server the bot is in
+            by = int(action["data"]["by"])
+            message = await web_owner.change_blacklist(self.bot, by, action["data"])
+            if message:
+                await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
+                await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)
+            return
         guild = self.bot.get_guild(int(action["guild"]))
         if guild is None:
             return
