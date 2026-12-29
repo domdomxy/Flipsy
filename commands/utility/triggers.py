@@ -69,7 +69,7 @@ class _TriggerModal(discord.ui.Modal):
                 f"This server can't exceed {MAX_TRIGGERS} triggers.", ephemeral=True)
             return
         for action, kind, value in entries:
-            self.cog.store.save_trigger(guild_id, phrase, action, kind, value)
+            self.cog.store.save_trigger(guild_id, phrase, action, kind, value, by=interaction.user.id)
         await self.cog.on_triggers_changed(guild_id)
         await self.refresh_menu(interaction)
         shown = discord.utils.escape_markdown(phrase)
@@ -323,7 +323,7 @@ class Triggers(commands.Cog):
         if len(rows) >= MAX_TRIGGERS and not any(row[:2] == (phrase, action) for row in rows):
             await reply(ctx, "Trigger not saved", f"This server already has {MAX_TRIGGERS} triggers.", "warning")
             return
-        self.store.save_trigger(ctx.guild.id, phrase, action, kind, value)
+        self.store.save_trigger(ctx.guild.id, phrase, action, kind, value, by=ctx.author.id)
         await self.on_triggers_changed(ctx.guild.id)
         shown = discord.utils.escape_markdown(phrase)
         await reply(ctx, "Trigger saved", f"Trigger saved for “{shown}”.", "success")

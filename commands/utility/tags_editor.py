@@ -10,7 +10,7 @@ def preview(store, guild_id, name):
 
 
 async def save(interaction, store, name, title, content, options):
-    store.save_tag(interaction.guild.id, name, title, content, options)
+    store.save_tag(interaction.guild.id, name, title, content, options, by=interaction.user.id)
     message = preview(store, interaction.guild.id, name)
     text = message.pop("content", None)
     await interaction.response.send_message(

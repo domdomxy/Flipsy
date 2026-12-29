@@ -80,15 +80,27 @@ class WebSync:
         if self.sent.get(key) != text and await self.bot.prefixes._remote("SET", key, text) is not None:
             self.sent[key] = text
 
+    def history(self, guild, table, *key):
+        """Names and time the website shows for one tag or trigger."""
+        author, editor, edited_at = self.tags.history(guild.id, table, *key)
+
+        def name(user_id):
+            user = user_id and (guild.get_member(user_id) or self.bot.get_user(user_id))
+            return user.display_name if user else ("Unknown member" if user_id else None)
+
+        return {"author": name(author), "editor": name(editor), "editedAt": edited_at}
+
     def state(self, guild):
         store = self.tickets.store
         toggles = self.bot.get_cog("Toggles")
         rules = toggles.store.rules(guild.id) if toggles else {}
         return {
             "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
-            "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))))
+            "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))),
+                      **self.history(guild, "tags", name))
                      for name in self.tags.tag_names(guild.id)],
-            "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
+            "triggers": [dict(zip(("phrase", "action", "kind", "value"), row),
+                              **self.history(guild, "triggers", row[0], row[1]))
                          for row in self.tags.triggers(guild.id)],
             "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets", "look")}
                        for row in store.topics(guild.id)],
@@ -179,7 +191,7 @@ class WebSync:
                 options.setdefault("color", "5865F2")
             if text.get("access") == "staff":
                 options["staff"] = True
-            self.tags.save_tag(guild.id, name, title, content, options)
+            self.tags.save_tag(guild.id, name, title, content, options, by=int(text["by"]) if text.get("by") else None)
         elif kind == "tag_delete":
             self.tags.delete_tag(guild.id, text["name"])
             self.bot.dispatch("triggers_changed", guild.id)  # its triggers went with it
@@ -210,7 +222,8 @@ class WebSync:
                 rows = {(row[0], row[1]) for row in self.tags.triggers(guild.id)}
                 if (phrase, action) not in rows and len(rows) >= MAX_TRIGGERS:
                     return "This server has too many triggers."
-                self.tags.save_trigger(guild.id, phrase, action, how, value)
+                self.tags.save_trigger(guild.id, phrase, action, how, value,
+                                       by=int(text["by"]) if text.get("by") else None)
             self.bot.dispatch("triggers_changed", guild.id)
         elif kind in ("topic_save", "topic_delete"):
             topic_id = int(text["id"]) if text.get("id") else None

@@ -76,7 +76,7 @@ class Tags(commands.Cog):
         if len(content) > MAX_TEXT:
             await reply(ctx, "Too long", f"Tags can hold up to {MAX_TEXT} characters.", "warning")
             return
-        self.store.save_tag(ctx.guild.id, name, title, content, options)
+        self.store.save_tag(ctx.guild.id, name, title, content, options, by=ctx.author.id)
         await reply(ctx, "Tag saved", f"Tag `{name}` {done}.", "success")
 
     async def create(self, ctx, name, title, content):

@@ -1,6 +1,7 @@
 """SQLite storage for tags and triggers, separate for each server."""
 import json
 import sqlite3
+import time
 from contextlib import closing
 
 from core.config import TAGS_DATABASE
@@ -24,6 +25,19 @@ class TagStore:
         if "options" not in [column[1] for column in columns]:  # embed look, added later
             self.run("ALTER TABLE tags ADD COLUMN options TEXT NOT NULL DEFAULT '{}'")
 
+        for table in ("tags", "triggers"):  # who made it and who changed it last
+            columns, _ = self.run(f"PRAGMA table_info({table})")
+            for name, kind in (("author", "INTEGER"), ("editor", "INTEGER"), ("edited_at", "INTEGER")):
+                if name not in [column[1] for column in columns]:
+                    self.run(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+    def history(self, guild_id, table, *key):
+        """(author, editor, edited_at) for a tag (name) or a trigger (phrase, action)."""
+        where = "name = ?" if table == "tags" else "phrase = ? AND action = ?"
+        rows, _ = self.run(f"SELECT author, editor, edited_at FROM {table} WHERE guild_id = ? AND {where}",
+                           guild_id, *key)
+        return rows[0] if rows else (None, None, None)
+
     def run(self, query, *parameters):
         """Run one query and return (rows, number of changed rows)."""
         with closing(sqlite3.connect(self.path)) as db:
@@ -41,9 +55,11 @@ class TagStore:
         rows, _ = self.run("SELECT name FROM tags WHERE guild_id = ? ORDER BY name", guild_id)
         return [name for name, in rows]
 
-    def save_tag(self, guild_id, name, title, content, options=None):
-        self.run("INSERT OR REPLACE INTO tags (guild_id, name, title, content, options) VALUES (?, ?, ?, ?, ?)",
-                 guild_id, name, title, content, json.dumps(options or {}))
+    def save_tag(self, guild_id, name, title, content, options=None, by=None):
+        self.run("INSERT INTO tags (guild_id, name, title, content, options, author) VALUES (?, ?, ?, ?, ?, ?) "
+                 "ON CONFLICT (guild_id, name) DO UPDATE SET title = excluded.title, content = excluded.content, "
+                 "options = excluded.options, editor = excluded.author, edited_at = ?",
+                 guild_id, name, title, content, json.dumps(options or {}), by, int(time.time()))
 
     def delete_tag(self, guild_id, name):
         """Returns (deleted, number of triggers removed with it)."""
@@ -58,8 +74,11 @@ class TagStore:
                            "ORDER BY length(phrase) DESC, phrase", guild_id)
         return rows
 
-    def save_trigger(self, guild_id, phrase, action, kind, value):
-        self.run("INSERT OR REPLACE INTO triggers VALUES (?, ?, ?, ?, ?)", guild_id, phrase, action, kind, value)
+    def save_trigger(self, guild_id, phrase, action, kind, value, by=None):
+        self.run("INSERT INTO triggers (guild_id, phrase, action, type, value, author) VALUES (?, ?, ?, ?, ?, ?) "
+                 "ON CONFLICT (guild_id, phrase, action) DO UPDATE SET type = excluded.type, value = excluded.value, "
+                 "editor = excluded.author, edited_at = ?",
+                 guild_id, phrase, action, kind, value, by, int(time.time()))
 
     def delete_trigger(self, guild_id, phrase):
         _, deleted = self.run("DELETE FROM triggers WHERE guild_id = ? AND phrase = ?", guild_id, phrase)
