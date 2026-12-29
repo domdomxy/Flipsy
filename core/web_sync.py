@@ -104,6 +104,7 @@ class WebSync:
         rules = toggles.store.rules(guild.id) if toggles else {}
         return {
             "moderation": web_moderation.state(self.bot, guild),
+            "rules": {key: on for (scope, key), on in rules.items() if scope == SERVER},
             "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
             "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))),
                       **self.history(guild, "tags", name))
@@ -196,6 +197,13 @@ class WebSync:
             if toggles is None or category not in CATEGORIES:
                 return "That category can't be changed."
             _, keys, covered = toggles.find(category)
+            toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
+        elif kind == "command_toggle":
+            toggles = self.bot.get_cog("Toggles")
+            found = toggles and toggles.find(text["command"])
+            if not found:
+                return "That command can't be turned off."
+            _, keys, covered = found
             toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
         elif kind == "tag_save":
             name, content = clean_name(text["name"]), text["content"]
