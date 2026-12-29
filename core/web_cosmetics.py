@@ -1,0 +1,55 @@
+"""Backgrounds and frames on the website: what is for sale, who owns what, and buying."""
+import base64
+from functools import lru_cache
+from io import BytesIO
+
+from commands.economy import cosmetics, pictures
+from commands.economy.store import EconomyError, Wallets
+from commands.levels import frames
+
+
+@lru_cache(maxsize=1)
+def catalog():
+    def art(key):
+        buffer = BytesIO()
+        frames.decoration(key, 96).save(buffer, "PNG")
+        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+    result = {}
+    for kind, (items, *_) in cosmetics.KINDS.items():
+        result[kind] = []
+        for key, item in items.items():
+            entry = {"key": key, "name": item[0], "about": item[1], "price": item[2]}
+            if kind == "backgrounds":
+                entry["colors"] = item[3]
+            if kind == "frames" and key in frames.DESIGNS:
+                entry["image"] = art(key)
+            elif key in pictures.PICTURES:
+                page = pictures.page_url(key)
+                entry["image"] = page.replace("/wiki/File:", "/wiki/Special:FilePath/") + "?width=480"
+            result[kind].append(entry)
+    return result
+
+
+def owners(guild):
+    """What each member of the server has, keyed by user id."""
+    wallets, result = Wallets(), {}
+    for member in guild.members:
+        if member.bot:
+            continue
+        wallet = wallets.wallet(guild.id, member.id)
+        result[str(member.id)] = {"balance": wallet["balance"], **{
+            kind: {"owned": wallet.get(owned, [free]), "active": wallet.get(active, free)}
+            for kind, (_, owned, active, free) in cosmetics.KINDS.items()}}
+    return result
+
+
+def choose(guild, user_id, kind, key):
+    """Buy or equip for a member. Returns the message to show them."""
+    if guild.get_member(user_id) is None or kind not in cosmetics.KINDS or key not in cosmetics.KINDS[kind][0]:
+        return "That can't be changed."
+    try:
+        name, price, _ = Wallets().buy_cosmetic(guild.id, user_id, kind, key)
+    except EconomyError as error:
+        return str(error)
+    return f"Bought and equipped {name}." if price else f"Equipped {name}."

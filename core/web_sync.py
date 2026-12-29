@@ -13,6 +13,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
+from core import web_cosmetics
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,9 @@ class WebSync:
                 for raw in await self.bot.prefixes._remote("LPOP", "actions", 20) or []:
                     await self.apply(json.loads(raw))
                 await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                await self.publish("cosmetics", web_cosmetics.catalog())
                 for guild in self.bot.guilds:
+                    await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
                     await self.publish(f"state:{guild.id}", self.state(guild))
             except Exception:  # one bad change must not stop the sync
                 logger.exception("Website sync failed")
@@ -113,6 +116,12 @@ class WebSync:
     async def apply(self, action):
         guild = self.bot.get_guild(int(action["guild"]))
         if guild is None:
+            return
+        if action["type"] == "cosmetic":  # a member's own change, so the reply goes only to them
+            data = action["data"]
+            message = web_cosmetics.choose(guild, int(data["by"]), data["kind"], data["key"])
+            await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
+            await self.bot.prefixes._remote("SET", f"notice:{guild.id}:{data['by']}", message, "EX", 60)
             return
         try:
             problem = await self.change(guild, action["type"], action["data"])
