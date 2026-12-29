@@ -3,7 +3,7 @@ import base64
 from functools import lru_cache
 from io import BytesIO
 
-from commands.economy import cosmetics, pictures
+from commands.economy import cosmetics, kitchen, pictures
 from commands.economy.store import EconomyError, Wallets
 from commands.levels import frames
 from commands.levels.progression import calculate_level, progress_for
@@ -39,6 +39,10 @@ def standings(guild, levels):
         level = calculate_level(total)
         current, needed = progress_for(total, level)
         result[user_id] = {"level": level, "xp": current, "needed": needed, "position": position}
+    weekly = levels.store.leaderboard(guild.id, 0, 1_000_000, "weekly")
+    for position, (user_id, xp, _) in enumerate(weekly, 1):
+        if user_id in result:
+            result[user_id].update(weeklyXp=xp, weeklyPosition=position)
     return result
 
 
@@ -50,7 +54,8 @@ def owners(guild, levels=None):
         if member.bot:
             continue
         wallet = wallets.wallet(guild.id, member.id)
-        result[str(member.id)] = {"balance": wallet["balance"], "rank": ranked.get(member.id), **{
+        result[str(member.id)] = {"balance": wallet["balance"], "rank": ranked.get(member.id),
+            "daily": {"ready": int(kitchen.daily_ready(wallet["daily_at"])), "streak": wallet["streak"]}, **{
             kind: {"owned": wallet.get(owned, [free]), "active": wallet.get(active, free)}
             for kind, (_, owned, active, free) in cosmetics.KINDS.items()}}
     return result
