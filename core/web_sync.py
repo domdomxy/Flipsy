@@ -14,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_reminders, web_cosmetics, web_moderation, web_preview
+from core import web_reminders, web_cosmetics, web_moderation, web_owner, web_preview
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,8 @@ class WebSync:
                 if time.monotonic() >= next_publish:
                     next_publish = time.monotonic() + seconds
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                    await self.publish("owners", await web_owner.owner_ids(self.bot))
+                    await self.publish("owner:servers", web_owner.servers(self.bot))
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
@@ -128,6 +130,12 @@ class WebSync:
     async def apply(self, action):
         guild = self.bot.get_guild(int(action["guild"]))
         if guild is None:
+            return
+        if action["type"] == "owner":
+            by = int(action["data"]["by"])
+            message = await web_owner.act(self.bot, guild, by, action["data"].get("do"))
+            if message:
+                await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] == "preview":
             data = action["data"]
