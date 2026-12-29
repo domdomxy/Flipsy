@@ -77,7 +77,7 @@ class WebSync:
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("cosmetics", web_cosmetics.catalog())
                     for guild in self.bot.guilds:
-                        await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
+                        await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
                         await self.publish(f"state:{guild.id}", self.state(guild))
             except Exception:  # one bad change must not stop the sync
                 logger.exception("Website sync failed")
@@ -131,7 +131,7 @@ class WebSync:
         if action["type"] == "cosmetic":  # a member's own change, so the reply goes only to them
             data = action["data"]
             message = web_cosmetics.choose(guild, int(data["by"]), data["kind"], data["key"])
-            await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild))
+            await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
             await self.bot.prefixes._remote("SET", f"notice:{guild.id}:{data['by']}", message, "EX", 60)
             return
         try:

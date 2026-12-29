@@ -6,6 +6,7 @@ from io import BytesIO
 from commands.economy import cosmetics, pictures
 from commands.economy.store import EconomyError, Wallets
 from commands.levels import frames
+from commands.levels.progression import calculate_level, progress_for
 
 
 @lru_cache(maxsize=1)
@@ -31,14 +32,25 @@ def catalog():
     return result
 
 
-def owners(guild):
+def standings(guild, levels):
+    """Level, XP and server rank of everyone ranked, from one query."""
+    result = {}
+    for position, (user_id, _, total) in enumerate(levels.store.leaderboard(guild.id, 0, 1_000_000), 1):
+        level = calculate_level(total)
+        current, needed = progress_for(total, level)
+        result[user_id] = {"level": level, "xp": current, "needed": needed, "position": position}
+    return result
+
+
+def owners(guild, levels=None):
     """What each member of the server has, keyed by user id."""
     wallets, result = Wallets(), {}
+    ranked = standings(guild, levels) if levels else {}
     for member in guild.members:
         if member.bot:
             continue
         wallet = wallets.wallet(guild.id, member.id)
-        result[str(member.id)] = {"balance": wallet["balance"], **{
+        result[str(member.id)] = {"balance": wallet["balance"], "rank": ranked.get(member.id), **{
             kind: {"owned": wallet.get(owned, [free]), "active": wallet.get(active, free)}
             for kind, (_, owned, active, free) in cosmetics.KINDS.items()}}
     return result
