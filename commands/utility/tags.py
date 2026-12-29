@@ -23,9 +23,23 @@ def clean_name(name):
     return name.strip().lower()
 
 
+def is_staff(member):
+    permissions = member.guild_permissions
+    return (permissions.administrator or permissions.manage_guild
+            or permissions.manage_messages or permissions.moderate_members)
+
+
+def may_use(member, options):
+    return not options.get("staff") or is_staff(member)
+
+
+def is_embed(title, options):
+    return bool(title or set(options) - {"staff"})
+
+
 def tag_message(title, content, options):
     """Keyword arguments that send a tag."""
-    if not title and not options:
+    if not is_embed(title, options):
         return {"content": content, "allowed_mentions": NO_PINGS}
     embed = discord.Embed(title=title or None, description=content, url=options.get("url"),
                           color=int(options["color"], 16) if "color" in options else COLORS["brand"])
@@ -37,6 +51,8 @@ def tag_message(title, content, options):
         embed.set_image(url=options["image"])
     if "thumbnail" in options:
         embed.set_thumbnail(url=options["thumbnail"])
+    for field in options.get("fields", []):
+        embed.add_field(name=field["name"] or "\u200b", value=field["value"] or "\u200b", inline=field["inline"])
     return {"embed": embed, "allowed_mentions": NO_PINGS}
 
 
@@ -93,6 +109,9 @@ class Tags(commands.Cog):
         if tag is None:
             await self.missing(ctx, name)
             return
+        if not may_use(ctx.author, tag[2]):
+            await reply(ctx, "Staff only", "Only staff can use this tag.", "warning")
+            return
         await ctx.send(**tag_message(*tag))
 
     @tag.command(name="create", **meta("tag create"))
@@ -136,7 +155,7 @@ class Tags(commands.Cog):
             await self.open_editor(ctx, name)
             return
         title = ""
-        if tag[0] or tag[2]:  # an embed stays an embed, and keeps its title unless a new one is given
+        if is_embed(tag[0], tag[2]):  # an embed stays an embed, and keeps its title unless a new one is given
             title, content = split_embed(content) or (tag[0], content)
         await self.save(ctx, name, title, content, "updated", tag[2])
 

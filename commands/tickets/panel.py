@@ -4,7 +4,7 @@ import discord
 
 from core.ui import build_embed
 
-from .footer import FOOTER_HINT_LIMIT, apply_footer, footer_default, read_footer
+from .footer import FOOTER_HINT_LIMIT, apply_extras, apply_footer, footer_default, read_footer
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,9 @@ def panel_embed(bot, guild, store):
         embed.color = discord.Color(int(values["color"], 16))
     if values["image"]:
         embed.set_image(url=values["image"])
+    if values.get("thumbnail"):
+        embed.set_thumbnail(url=values["thumbnail"])
+    apply_extras(embed, values)
     apply_footer(embed, values, lambda text: text.replace("{server}", guild.name))
     embed.timestamp = None  # the panel stays up, so a posting time means nothing
     return embed
@@ -108,6 +111,7 @@ class PanelForm(discord.ui.Modal, title="Edit the ticket panel"):
             await interaction.response.send_message(f"{problem} Nothing was saved.", ephemeral=True)
             return
         self.service.store.save_panel_values(interaction.guild.id, {
+            **self.service.store.panel_values(interaction.guild.id),  # keep what only the website sets
             "title": self.heading.value, "description": self.body.value,
             "button": self.button.value, "color": color, "image": image, **footer})
         await self.done(interaction)

@@ -14,6 +14,16 @@ def apply_footer(embed, values, fill=str):
         embed.set_footer(text=fill(text)[:2048] if text else "\u200b", icon_url=icon or None)
 
 
+def apply_extras(embed, values):
+    """Author, title link and fields, as set on the website."""
+    if values.get("url"):
+        embed.url = values["url"]
+    if values.get("author") or values.get("authoricon"):
+        embed.set_author(name=values.get("author") or "\u200b", icon_url=values.get("authoricon") or None)
+    for field in values.get("fields", []):
+        embed.add_field(name=field["name"] or "\u200b", value=field["value"] or "\u200b", inline=field["inline"])
+
+
 def footer_default(values):
     return join_icon(values.get("footer", ""), values.get("footer_icon", ""))
 

@@ -17,6 +17,41 @@ from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
 logger = logging.getLogger(__name__)
 
 
+def read_embed(text):
+    """(title, options, problem) from the website's embed form."""
+    options = {}
+    color, _, problem = check_look(text.get("color", ""), "")
+    if color:
+        options["color"] = color
+    for key in ("url", "authoricon", "footericon", "image", "thumbnail"):
+        if text.get(key):
+            _, options[key], link_problem = check_look("", text[key])
+            problem = problem or (link_problem and "Use links starting with https://.")
+    for key in ("author", "footer"):
+        if text.get(key):
+            options[key] = text[key]
+    title = text.get("title", "")
+    fields = [{"name": str(f.get("name", "")).strip(), "value": str(f.get("value", "")).strip(),
+               "inline": bool(f.get("inline"))} for f in json.loads(text.get("fields") or "[]")]
+    fields = [f for f in fields if f["name"] or f["value"]]
+    if fields:
+        options["fields"] = fields
+    if len(title) > 256 or any(len(options.get(k, "")) > 256 for k in ("author", "footer")):
+        problem = "Title, author and footer can use at most 256 characters."
+    elif len(fields) > 25 or any(len(f["name"]) > 256 or len(f["value"]) > 1024 for f in fields):
+        problem = "Use up to 25 fields, with 256 character titles and 1024 character descriptions."
+    elif len(title) + sum(len(f["name"]) + len(f["value"]) for f in fields) > 3500:
+        problem = "The fields are too long for one Discord embed."
+    return title, options, problem
+
+
+def ticket_look(options):
+    """The ticket code spells the footer icon footer_icon."""
+    if "footericon" in options:
+        options["footer_icon"] = options.pop("footericon")
+    return options
+
+
 class WebSync:
     def __init__(self, bot):
         self.bot = bot
@@ -55,7 +90,7 @@ class WebSync:
                      for name in self.tags.tag_names(guild.id)],
             "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
                          for row in self.tags.triggers(guild.id)],
-            "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets")}
+            "topics": [{key: row[key] for key in ("id", "name", "summary", "answer", "tickets", "look")}
                        for row in store.topics(guild.id)],
             "panel": store.panel_values(guild.id),
             "posted": str((store.panel_location(guild.id) or [""])[0]),
@@ -93,23 +128,12 @@ class WebSync:
                 return "This server has too many tags."
             title, options = "", {}
             if text.get("embed") == "on":
-                title = text.get("title", "")
-                color, _, problem = check_look(text.get("color", ""), "")
+                title, options, problem = read_embed(text)
                 if problem:
                     return problem
-                if color:
-                    options["color"] = color
-                for key in ("author", "footer"):
-                    if len(text.get(key, "")) > 256:
-                        return "Author and footer can use at most 256 characters."
-                    if text.get(key):
-                        options[key] = text[key]
-                for key in ("url", "authoricon", "footericon", "image", "thumbnail"):
-                    if text.get(key):
-                        _, link, problem = check_look("", text[key])
-                        if problem:
-                            return "Use links starting with https://."
-                        options[key] = link
+                options.setdefault("color", "5865F2")
+            if text.get("access") == "staff":
+                options["staff"] = True
             self.tags.save_tag(guild.id, name, title, content, options)
         elif kind == "tag_delete":
             self.tags.delete_tag(guild.id, text["name"])
@@ -124,10 +148,16 @@ class WebSync:
                 if action == "respond":
                     how = text["kind"]
                     value = clean_name(value) if how == "tag" else value
-                if action not in ("react", "respond") or how not in ("emoji", "text", "tag"):
+                if action not in ("react", "respond") or how not in ("emoji", "text", "tag", "embed"):
                     return "Unknown trigger type."
                 if not 2 <= len(phrase) <= 100 or not 0 < len(value) <= 2000:
                     return "The phrase or response has the wrong length."
+                if how == "embed":
+                    title, options, problem = read_embed(text)
+                    if problem:
+                        return problem
+                    options.setdefault("color", "5865F2")
+                    value = json.dumps({"title": title, "content": value, "options": options})
                 if how == "emoji" and not is_usable_emoji(value):
                     return "Flipsy can't react with that emoji."
                 if how == "tag" and self.tags.tag(guild.id, value) is None:
@@ -149,19 +179,21 @@ class WebSync:
                     return "Without tickets, the category needs some information to show."
                 if topic_id is None and len(store.topics(guild.id)) >= MAX_TOPICS:
                     return "This server has too many categories."
-                store.save_topic(guild.id, text["name"], text["summary"], text["answer"], tickets, topic_id)
+                title, options, problem = read_embed(text)
+                if problem:
+                    return problem
+                saved = store.save_topic(guild.id, text["name"], text["summary"], text["answer"], tickets, topic_id)
+                store.save_topic_look(guild.id, saved, {**ticket_look(options), "title": title})
             await refresh_panel(self.tickets, guild)
         elif kind == "panel_save":
-            color, image, problem = check_look(text["color"], text["image"])
+            title, options, problem = read_embed(text)
             if problem:
                 return problem
-            values = {**store.panel_values(guild.id), "color": color, "image": image}
-            for key, limit in (("title", 256), ("description", 2000), ("button", 80)):
-                if text[key]:
-                    values[key] = text[key][:limit]
-                else:
-                    values.pop(key, None)
-            store.save_panel_values(guild.id, values)
+            values = {**ticket_look(options), "title": title, "color": options.get("color", ""),
+                      "image": options.get("image", "")}
+            for key, limit in (("description", 2000), ("button", 80)):
+                values[key] = text.get(key, "")[:limit]
+            store.save_panel_values(guild.id, {key: value for key, value in values.items() if value})
             await refresh_panel(self.tickets, guild)
         elif kind in ("panel_post", "panel_remove"):
             channel = guild.get_channel(int(text["channel"])) if kind == "panel_post" else None

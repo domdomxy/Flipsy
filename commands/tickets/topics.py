@@ -9,7 +9,7 @@ import discord
 from core.blacklist import allow_interaction
 from core.ui import build_embed
 
-from .footer import FOOTER_HINT_LIMIT, apply_footer, footer_default, read_footer
+from .footer import FOOTER_HINT_LIMIT, apply_extras, apply_footer, footer_default, read_footer
 from .panel import check_look
 
 MAX_TOPICS = 25  # as many as one menu can hold
@@ -32,6 +32,7 @@ def answer_embed(bot, guild, topic):
         embed.set_image(url=look["image"])
     if look.get("thumbnail"):
         embed.set_thumbnail(url=look["thumbnail"])
+    apply_extras(embed, look)
     apply_footer(embed, look, lambda words: words.replace("{server}", guild.name))
     return embed
 
@@ -42,7 +43,7 @@ class StyleForm(discord.ui.Modal, title="Category appearance"):
     def __init__(self, manager, topic):
         super().__init__()
         self.manager, self.topic_id = manager, topic["id"]
-        look = json.loads(topic["look"])
+        look = self.saved_look = json.loads(topic["look"])
 
         def field(label, value, limit):
             item = discord.ui.TextInput(label=label, default=value or None, max_length=limit, required=False)
@@ -66,7 +67,7 @@ class StyleForm(discord.ui.Modal, title="Category appearance"):
             return await interaction.response.send_message(f"{problem} Nothing was saved.", ephemeral=True)
         store, guild = self.manager.service.store, interaction.guild
         store.save_topic_look(guild.id, self.topic_id, {
-            "title": self.heading.value.strip(), "color": color, "image": image,
+            **self.saved_look, "title": self.heading.value.strip(), "color": color, "image": image,
             "thumbnail": thumbnail, **footer})
         await self.manager.saved(interaction)
 

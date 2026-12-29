@@ -1,4 +1,5 @@
 """Triggers: react or reply when a message contains a phrase."""
+import json
 import logging
 import re
 import time
@@ -10,7 +11,7 @@ from discord.ext import commands
 from core.ui import reply
 
 from ..catalog import meta
-from .tags import NO_PINGS, clean_name, tag_message
+from .tags import NO_PINGS, clean_name, may_use, tag_message
 from .tags_store import TagStore
 
 logger = logging.getLogger(__name__)
@@ -298,9 +299,11 @@ class Triggers(commands.Cog):
         _, _, kind, value = response
         if kind == "tag":
             tag = self.store.tag(message.guild.id, value)
-            if tag is None:
+            if tag is None or not may_use(message.author, tag[2]):
                 return
             answer = tag_message(*tag)
+        elif kind == "embed":
+            answer = tag_message(**json.loads(value))
         else:
             answer = {"content": value, "allowed_mentions": NO_PINGS}
         self.last_reply[message.channel.id] = now
@@ -331,7 +334,7 @@ class Triggers(commands.Cog):
         lines = []
         for phrase, action, kind, value in rows:
             what = {"emoji": f"reacts {value}", "tag": f"sends tag `{value}`",
-                    "text": f"replies “{value[:60]}”"}[kind]
+                    "text": f"replies “{value[:60]}”", "embed": "replies with an embed"}[kind]
             lines.append(f"**{discord.utils.escape_markdown(phrase)}** {what}")
         text = "\n".join(lines)
         if len(text) > 4000:
