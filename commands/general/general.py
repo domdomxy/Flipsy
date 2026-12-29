@@ -11,7 +11,9 @@ from core.ui import bot_name, make_embed, reply
 from ..catalog import meta
 
 INVITE_URL = ("https://discord.com/oauth2/authorize?client_id=1586052378145325269"
-              "&permissions=8&integration_type=0&scope=bot")
+              # Moderation, tickets, channels, roles and voice. Not Administrator.
+              # The website uses the same number (lib/invite.js).
+              "&permissions=564427757055575&integration_type=0&scope=bot+applications.commands")
 
 MAX_ROLES_SHOWN = 20
 
