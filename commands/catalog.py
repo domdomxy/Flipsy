@@ -133,6 +133,8 @@ COMMANDS = {
     'trigger tag': _entry("utility", 'Send a tag when a phrase is said.', '<"phrase"> <tag>', 'Manage Server', ['{prefix}trigger tag "the rules" rules']),
     'trigger react': _entry("utility", 'React with an emoji when a phrase is said.', '<"phrase"> <emoji>', 'Manage Server', ['{prefix}trigger react "good job" 🎉']),
     'trigger delete': _entry("utility", "Remove a phrase's reaction and reply.", '<phrase>', 'Manage Server', ['{prefix}trigger delete good job']),
+    "report": _entry("utility", "Report a user or server to the bot owner.", "[user]",
+                     examples=["{prefix}report @someone"]),
     "servers": _entry("utility", "Bot owner only: browse, search, leave or blacklist the bot's servers.",
                       "[search]", "Bot owner", ["{prefix}servers", "{prefix}servers gaming"]),
     "blacklist": _entry("utility", "Bot owner only: show blacklisted users and servers.",

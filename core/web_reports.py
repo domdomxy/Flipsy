@@ -1,0 +1,73 @@
+"""Reports sent from the website, read and handled by the bot owner there."""
+import sqlite3
+import time
+from contextlib import closing
+
+from core import web_owner
+from core.config import BLACKLIST_DATABASE
+
+MAX_OPEN = 5  # per reporter
+
+
+def run(query, *values):
+    with closing(sqlite3.connect(BLACKLIST_DATABASE)) as db:
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, kind TEXT, target TEXT, "
+                       "target_name TEXT, server TEXT, reason TEXT, reporter TEXT, reporter_name TEXT, "
+                       "status TEXT DEFAULT 'open', created INTEGER)")
+            return db.execute(query, values).fetchall()
+
+
+async def submit(bot, data):
+    """Saves a report. Returns the message for the reporter."""
+    kind, target, reporter = data.get("kind"), web_owner.parse_id(data.get("target", "")), str(data["by"])
+    reason, server = data.get("reason", "").strip()[:1000], web_owner.parse_id(data.get("server", ""))
+    if kind not in ("user", "server") or target is None or len(reason) < 10:
+        return "Report not sent: check the ID and describe what happened."
+    if str(target) == reporter or target == bot.user.id:
+        return "Report not sent: you can't report yourself or Flipsy."
+    if bot.blacklist.entries.get(int(reporter)):
+        return "Report not sent: you can't send reports."
+    if run("SELECT COUNT(*) FROM reports WHERE reporter = ? AND status = 'open'", reporter)[0][0] >= MAX_OPEN:
+        return "Report not sent: wait for your open reports to be reviewed."
+    if kind == "user":
+        try:
+            name = str(bot.get_user(target) or await bot.fetch_user(target))
+        except Exception:
+            return "Report not sent: no Discord user has that ID."
+    else:
+        guild = bot.get_guild(target)
+        name, server = guild.name if guild else "", None
+    sender = bot.get_user(int(reporter))
+    run("INSERT OR IGNORE INTO reports (id, kind, target, target_name, server, reason, reporter, reporter_name, created) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", data["id"], kind, str(target), name, str(server or ""), reason,
+        reporter, str(sender or data.get("name", "")), int(time.time()))
+    return f"Report {data['id']} sent."
+
+
+def listing():
+    keys = ("id", "kind", "target", "targetName", "server", "reason", "reporter", "reporterName", "status", "created")
+    return [dict(zip(keys, row)) for row in run("SELECT * FROM reports ORDER BY created DESC LIMIT 300")]
+
+
+async def handle(bot, user_id, data):
+    """The owner's decision on one report."""
+    if str(user_id) not in await web_owner.owner_ids(bot):
+        return None
+    found = run("SELECT kind, target, reporter FROM reports WHERE id = ?", data.get("id"))
+    action = data.get("do")
+    if not found or action not in ("dismiss", "blacklist", "reporter"):
+        return "That report or action doesn't exist."
+    kind, target, reporter = found[0]
+    message, status = "Report dismissed.", "dismissed"
+    if action != "dismiss":
+        if action == "reporter":
+            kind, target = "user", reporter
+        reason = f"{'Abusing reports' if action == 'reporter' else 'Reported'} ({data['id']})"
+        message = await web_owner.change_blacklist(
+            bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason})
+        if int(target) not in bot.blacklist.entries:
+            return message
+        status = "actioned" if action == "blacklist" else "dismissed"
+    run("UPDATE reports SET status = ? WHERE id = ?", status, data["id"])
+    return message

@@ -14,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_reminders, web_cosmetics, web_moderation, web_owner, web_preview
+from core import web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +77,7 @@ class WebSync:
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("owners", await web_owner.owner_ids(self.bot))
                     await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
+                    await self.publish("owner:reports", web_reports.listing())
                     await self.publish("owner:servers", web_owner.servers(self.bot))
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
@@ -129,6 +130,17 @@ class WebSync:
         }
 
     async def apply(self, action):
+        if action["type"] in ("report", "report_do"):
+            data = action["data"]
+            if action["type"] == "report":
+                key, message = f"reportnotice:{data['by']}", await web_reports.submit(self.bot, data)
+            else:
+                key, message = f"ownernotice:{data['by']}", await web_reports.handle(self.bot, int(data["by"]), data)
+            await self.publish("owner:reports", web_reports.listing())
+            await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
+            if message:
+                await self.bot.prefixes._remote("SET", key, message, "EX", 60)
+            return
         if action["type"] == "blacklist":  # not tied to a server the bot is in
             by = int(action["data"]["by"])
             message = await web_owner.change_blacklist(self.bot, by, action["data"])

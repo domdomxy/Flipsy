@@ -52,6 +52,7 @@ EXTENSIONS = (
     "commands.utility.prefix",
     "commands.utility.remind",
     "commands.utility.servers",
+    "commands.utility.report",
     "commands.utility.snipe",
     "commands.utility.tags",
     "commands.utility.timezone",
