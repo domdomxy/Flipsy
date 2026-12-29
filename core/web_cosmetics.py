@@ -23,7 +23,7 @@ def catalog():
             if kind == "backgrounds":
                 entry["colors"] = item[3]
             if kind == "frames" and key in frames.DESIGNS:
-                entry["image"] = art(key)
+                entry["image"], entry["span"] = art(key), frames.SPAN  # size next to the avatar
             elif key in pictures.PICTURES:
                 page = pictures.page_url(key)
                 entry["image"] = page.replace("/wiki/File:", "/wiki/Special:FilePath/") + "?width=480"
