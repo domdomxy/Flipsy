@@ -75,6 +75,8 @@ class WebSync:
                 if time.monotonic() >= next_publish:
                     next_publish = time.monotonic() + seconds
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
+                    await self.publish("stats", {"servers": len(self.bot.guilds),
+                                                 "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
                     for guild in self.bot.guilds:
                         await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
