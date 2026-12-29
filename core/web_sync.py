@@ -6,8 +6,6 @@ import re
 
 import discord
 
-from commands.catalog import CATEGORIES
-from core.gates import SERVER
 from commands.tickets.panel import check_look, panel_embed, refresh_panel
 from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
@@ -47,11 +45,8 @@ class WebSync:
 
     def state(self, guild):
         store = self.tickets.store
-        toggles = self.bot.get_cog("Toggles")
-        rules = toggles.store.rules(guild.id) if toggles else {}
         return {
-            "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
-            "tags": [dict(zip(("name", "title", "content"), (name, *self.tags.tag(guild.id, name)[:2])))
+            "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))))
                      for name in self.tags.tag_names(guild.id)],
             "triggers": [dict(zip(("phrase", "action", "kind", "value"), row))
                          for row in self.tags.triggers(guild.id)],
@@ -76,22 +71,35 @@ class WebSync:
         """Make one change. Returns a message if it was refused."""
         text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
         store = self.tickets.store
-        if kind == "category_toggle":
-            toggles, category = self.bot.get_cog("Toggles"), text["category"]
-            if toggles is None or category not in CATEGORIES:
-                return "That category can't be changed."
-            _, keys, covered = toggles.find(category)
-            toggles.store.set(guild.id, SERVER, keys, covered, text["enabled"] == "1")
-        elif kind == "tag_save":
+        if kind == "tag_save":
             name, content = clean_name(text["name"]), text["content"]
             old = self.tags.tag(guild.id, name)
             if not re.fullmatch(r"[\w-]{1,32}", name) or name in RESERVED:
                 return "Tag names use 1 to 32 letters, numbers, - or _, and can't be command words."
-            if not content or len(content) > MAX_TEXT or len(text["title"]) > 256:
+            if not content or len(content) > MAX_TEXT or len(text.get("title", "")) > 256:
                 return "The tag text or title has the wrong length."
             if old is None and len(self.tags.tag_names(guild.id)) >= MAX_TAGS:
                 return "This server has too many tags."
-            self.tags.save_tag(guild.id, name, text["title"], content, old[2] if old else None)
+            title, options = "", {}
+            if text.get("embed") == "on":
+                title = text.get("title", "")
+                color, _, problem = check_look(text.get("color", ""), "")
+                if problem:
+                    return problem
+                if color:
+                    options["color"] = color
+                for key in ("author", "footer"):
+                    if len(text.get(key, "")) > 256:
+                        return "Author and footer can use at most 256 characters."
+                    if text.get(key):
+                        options[key] = text[key]
+                for key in ("url", "authoricon", "footericon", "image", "thumbnail"):
+                    if text.get(key):
+                        _, link, problem = check_look("", text[key])
+                        if problem:
+                            return "Use links starting with https://."
+                        options[key] = link
+            self.tags.save_tag(guild.id, name, title, content, options)
         elif kind == "tag_delete":
             self.tags.delete_tag(guild.id, text["name"])
             self.bot.dispatch("triggers_changed", guild.id)  # its triggers went with it
