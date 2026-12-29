@@ -42,6 +42,10 @@ class Track:
     search: str = None  # set for Spotify songs until they are found on YouTube
 
     @property
+    def thumbnail(self):
+        return (self.info or {}).get("thumbnail")
+
+    @property
     def length(self):
         if not self.duration:
             return "live"

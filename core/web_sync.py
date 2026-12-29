@@ -130,6 +130,11 @@ class WebSync:
                 settings = store.settings(guild.id)
                 if channel is None or not settings or not settings["category_id"]:
                     return "Saved, but not posted. Run the ticket setup command in Discord first."
+                allowed = channel.permissions_for(guild.me)
+                missing = [name.replace("_", " ").title() for name in ("view_channel", "send_messages", "embed_links")
+                           if not getattr(allowed, name)]
+                if missing:
+                    return f"Saved, but not posted. Flipsy needs {', '.join(missing)} in #{channel.name}."
                 if old and old[0] == channel.id and await refresh_panel(self.tickets, guild, slot):
                     return None
         message = None
