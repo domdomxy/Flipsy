@@ -1,6 +1,7 @@
 """The Boomer bot: startup, slash command sync and status rotation."""
 import asyncio
 import datetime
+import json
 import logging
 import time
 from collections import Counter
@@ -87,6 +88,7 @@ class Boomer(commands.Bot):
             logger.warning(f"Slash command sync failed: {error}")
 
         self.rotate_activity.start()
+        self.publish_guilds.start()
         self.prefix_sync = asyncio.create_task(self.prefixes.sync_forever())
 
     async def sync_commands(self):
@@ -107,6 +109,16 @@ class Boomer(commands.Bot):
 
     async def on_ready(self):
         logger.info(f"Online as {self.user} (ID {self.user.id}) in {len(self.guilds)} server(s). Ctrl+C to stop.")
+
+    @tasks.loop(seconds=30)
+    async def publish_guilds(self):
+        """Tell the website which servers the bot is in."""
+        ids = [str(guild.id) for guild in self.guilds]
+        await self.prefixes._remote("SET", "guilds", json.dumps(ids))
+
+    @publish_guilds.before_loop
+    async def before_publish_guilds(self):
+        await self.wait_until_ready()
 
     @tasks.loop(seconds=20)
     async def rotate_activity(self):
