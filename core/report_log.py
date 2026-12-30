@@ -18,7 +18,7 @@ MODS_CHANNEL = "reports"
 # status -> (label, colour, what the reporter is told)
 STATUS = {
     "open": ("Open", 0xE5930C, None),
-    "review": ("In review", 0x4F56C4, "The bot owner is reviewing your report, so it can no longer be cancelled."),
+    "review": ("In review", 0x4F56C4, "Your report is being reviewed, so it can no longer be cancelled."),
     "actioned": ("Actioned", 0x30A46C, "The reported {kind} was blacklisted from Flipsy."),
     "dismissed": ("Dismissed", 0x8B8D98, "No action was taken on your report."),
     "blocked": ("Dismissed", 0x8B8D98, "No action was taken, and you can no longer send reports to Flipsy."),
@@ -49,9 +49,9 @@ def message_id(report_id):
 
 
 def details(report_id):
-    found = run("SELECT kind, target, target_name, server, reason, reporter, reporter_name, status, created, note "
+    found = run("SELECT kind, target, target_name, server, reason, reporter, reporter_name, status, created, note, handled_by "
                 "FROM reports WHERE id = ?", report_id)
-    keys = ("kind", "target", "name", "server", "reason", "reporter", "reporter_name", "status", "created", "note")
+    keys = ("kind", "target", "name", "server", "reason", "reporter", "reporter_name", "status", "created", "note", "handled_by")
     return dict(zip(keys, found[0])) if found else None
 
 
@@ -73,6 +73,11 @@ def mods_embed(bot, report_id, report):
                                             f"ID: `{report['server']}`", inline=False)
     embed.add_field(name="Status", value=label)
     embed.add_field(name="Sent", value=f"<t:{report['created']}:F>")
+    if report["handled_by"]:
+        person = bot.get_user(int(report["handled_by"]))
+        embed.add_field(name="Review started by" if report["status"] == "review" else "Decided by",
+                        value=f"<@{report['handled_by']}>" + (f"\n{clean(str(person), 100)}" if person else ""),
+                        inline=False)
     if report["note"]:
         embed.add_field(name="Decision reason", value=clean(report["note"]), inline=False)
     return embed

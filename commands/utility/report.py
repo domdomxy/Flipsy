@@ -20,7 +20,7 @@ class Report(commands.Cog):
             query += f"&server={ctx.guild.id}"
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="Open the report form", url=dashboard("report" + query)))
-        text = "Log in on the website to send your report. Only the bot owner sees it."
+        text = "Log in on the website to send your report. Only the bot owner and Flipsy's moderators see it."
         if ctx.interaction is not None or ctx.guild is None:
             await ctx.send(text, view=view, ephemeral=True)
             return

@@ -1,4 +1,4 @@
-"""Reports sent from the website, read and handled by the bot owner there."""
+"""Reports sent from the website, handled there by the bot owner and support moderators."""
 import sqlite3
 import time
 from contextlib import closing
@@ -7,6 +7,7 @@ from core import web_owner
 from core.config import BLACKLIST_DATABASE
 
 MAX_OPEN = 5  # per reporter
+MOD_ROLE = 1587655376252440808  # in the support server; its members handle reports
 
 
 def run(query, *values):
@@ -18,6 +19,8 @@ def run(query, *values):
             # the owner's reason was added later, so older databases need the column
             if "note" not in [column[1] for column in db.execute("PRAGMA table_info(reports)")]:
                 db.execute("ALTER TABLE reports ADD COLUMN note TEXT DEFAULT ''")
+            if "handled_by" not in [column[1] for column in db.execute("PRAGMA table_info(reports)")]:
+                db.execute("ALTER TABLE reports ADD COLUMN handled_by TEXT DEFAULT ''")
             return db.execute(query, values).fetchall()
 
 
@@ -53,10 +56,18 @@ def listing():
     return [dict(zip(keys, row)) for row in run("SELECT * FROM reports ORDER BY created DESC LIMIT 300")]
 
 
+def moderators(bot):
+    """IDs of everyone holding the moderator role, minus blacklisted people and bots."""
+    roles = (guild.get_role(MOD_ROLE) for guild in bot.guilds)
+    return [str(member.id) for role in roles if role for member in role.members
+            if not member.bot and member.id not in bot.blacklist.entries]
+
+
 async def handle(bot, user_id, data):
-    """The owner's decision on one report."""
-    if str(user_id) not in await web_owner.owner_ids(bot):
-        return None
+    """A review or decision on one report, by the bot owner or a moderator."""
+    owner = str(user_id) in await web_owner.owner_ids(bot)
+    if not owner and str(user_id) not in moderators(bot):
+        return "Only Flipsy's moderators can do that."
     found = run("SELECT kind, target, reporter FROM reports WHERE id = ?", data.get("id"))
     action = data.get("do")
     if not found:
@@ -67,8 +78,10 @@ async def handle(bot, user_id, data):
     status = run("SELECT status FROM reports WHERE id = ?", data["id"])[0][0]
     if status not in ("open", "review"):
         return "That report already has a decision."
+    if not owner and (str(user_id) == reporter or (kind == "user" and str(user_id) == target)):
+        return "You can't handle a report you're part of. Leave it for another moderator."
     if action == "review":
-        run("UPDATE reports SET status = 'review' WHERE id = ?", data["id"])
+        run("UPDATE reports SET status = 'review', handled_by = ? WHERE id = ?", str(user_id), data["id"])
         return "Report marked as in review."
     note = str(data.get("note", "")).strip()[:500]
     if len(note) < 3:
@@ -77,13 +90,15 @@ async def handle(bot, user_id, data):
     if action != "dismiss":
         if action == "reporter":
             kind, target = "user", reporter
+        if not owner and kind == "user" and target in moderators(bot):
+            return "Only the bot owner can blacklist a moderator."
         reason = f"{note[:200]} ({data['id']})"
         message = await web_owner.change_blacklist(
-            bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason})
+            bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason}, allowed=True)
         if int(target) not in bot.blacklist.entries:
             return message
         status = "actioned" if action == "blacklist" else "blocked"
-    run("UPDATE reports SET status = ?, note = ? WHERE id = ?", status, note, data["id"])
+    run("UPDATE reports SET status = ?, note = ?, handled_by = ? WHERE id = ?", status, note, str(user_id), data["id"])
     return message
 
 

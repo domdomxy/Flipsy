@@ -76,6 +76,7 @@ class WebSync:
                     next_publish = time.monotonic() + seconds
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("owners", await web_owner.owner_ids(self.bot))
+                    await self.publish("report_mods", web_reports.moderators(self.bot))
                     await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                     await self.publish("owner:reports", web_reports.listing())
                     await self.publish("owner:servers", web_owner.servers(self.bot))

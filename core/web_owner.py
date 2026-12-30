@@ -58,9 +58,11 @@ def blacklist(bot):
             for target, (kind, reason) in bot.blacklist.entries.items()]
 
 
-async def change_blacklist(bot, user_id, data):
-    """Add or remove a user or server. Returns the message for the owner."""
-    if str(user_id) not in await owner_ids(bot):
+async def change_blacklist(bot, user_id, data, allowed=False):
+    """Add or remove a user or server. Returns the message for whoever asked.
+
+    allowed: the caller already checked this person, as report decisions do for moderators."""
+    if not allowed and str(user_id) not in await owner_ids(bot):
         return None
     target, kind, action = parse_id(data.get("target", "")), data.get("kind"), data.get("do")
     if target is None or kind not in ("user", "server"):
