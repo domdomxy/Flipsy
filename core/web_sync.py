@@ -14,7 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
-from core import web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports
+from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports
 
 logger = logging.getLogger(__name__)
 
@@ -130,17 +130,21 @@ class WebSync:
         }
 
     async def apply(self, action):
-        if action["type"] in ("report", "report_do", "report_cancel"):
+        if action["type"] in ("report", "report_do"):
             data = action["data"]
+            report_id = data.get("id")
+            before = report_log.details(report_id)
+            embed_id = report_log.message_id(report_id)  # read before a cancel removes the row
             if action["type"] == "report":
                 key, message = f"reportnotice:{data['by']}", await web_reports.submit(self.bot, data)
-            elif action["type"] == "report_cancel":
-                removed, message = web_reports.cancel(data)
-                key = f"reportnotice:{data['by']}"
-                if removed:
-                    await self.bot.prefixes._remote("DEL", f"reportimg:{data['id']}")
             else:
                 key, message = f"ownernotice:{data['by']}", await web_reports.handle(self.bot, int(data["by"]), data)
+            after = report_log.details(report_id)
+            if before and not after:
+                await report_log.delete(self.bot, embed_id)
+            elif after and (not before or before["status"] != after["status"]):
+                await report_log.sync(self.bot, report_id)
+                await report_log.announce(self.bot, report_id)
             await self.publish("owner:reports", web_reports.listing())
             await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
             if message:
