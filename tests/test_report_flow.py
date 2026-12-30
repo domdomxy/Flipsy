@@ -35,11 +35,10 @@ class ReportFlowTests(unittest.IsolatedAsyncioTestCase):
         await self.cancel("3")
         self.assertIsNotNone(report_log.details("R-1"))
 
-    async def test_the_review_notice_links_to_the_report(self):
+    async def test_the_reporter_gets_a_dm_with_the_report_link(self):
         web_reports.run("UPDATE reports SET status = 'review'")
-        channel = MagicMock(send=AsyncMock())
-        with patch.object(report_log, "channel", AsyncMock(return_value=channel)):
-            await report_log.announce(self.bot, "R-1")
-        embed = channel.send.await_args.kwargs["embed"]
-        self.assertTrue(embed.url.endswith("/dashboard/report/R-1"))
-        self.assertNotIn("3", [field.value for field in embed.fields])
+        user = MagicMock(send=AsyncMock())
+        self.bot.get_user.return_value = user
+        await report_log.notify(self.bot, "R-1")
+        self.bot.get_user.assert_called_with(3)
+        self.assertTrue(user.send.await_args.kwargs["embed"].url.endswith("/dashboard/report/R-1"))

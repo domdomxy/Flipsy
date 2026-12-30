@@ -9,7 +9,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import rolecooldowns
 from core.durations import format_duration, parse_duration
 from core.ui import build_embed, reply
 
@@ -57,7 +56,6 @@ class Channels(commands.Cog):
         # Temporary lock/unlock timers, and the permission to restore afterwards.
         self.restore_tasks = {}
         self.original_permissions = {}
-        self.last_sent = {}  # (channel, member) -> time of their last allowed message
 
     def cog_unload(self):
         for task in self.restore_tasks.values():
@@ -223,26 +221,30 @@ class Channels(commands.Cog):
     @commands.hybrid_command(**meta("cooldown"))
     @app_commands.default_permissions(manage_channels=True)
     @commands.guild_only()
-    @app_commands.describe(action="What to do with slowmode", channel="Channel to edit (defaults to this one)", role="Slow down only this role",
+    @app_commands.describe(action="What to do with slowmode", channel="Channel to edit (defaults to this one)", role="Role for bypass, or to remove its bypass",
                            duration="Slowmode duration for set, such as 30s or 5m")
-    async def cooldown(self, ctx, action: Optional[Literal["status", "set", "reset"]] = "status",
+    async def cooldown(self, ctx, action: Optional[Literal["status", "set", "bypass", "reset"]] = "status",
                        channel: Optional[discord.TextChannel] = None,
                        role: Optional[discord.Role] = None, duration: str = None):
         channel = channel or ctx.channel
         require_on(ctx, channel, "manage_channels")
         seconds = parse_duration(duration) if duration else None
-        if role and not role.is_default():
+        if role and not role.is_default() and action in ("bypass", "reset") and duration is None:
             require_role(ctx, role)
-            await self.role_cooldown(ctx, action, channel, role, seconds)
+            await self.role_bypass(ctx, channel, role, allow=action == "bypass")
+            return
+        if role or action == "bypass":  # a role only goes with bypass or reset
+            await self.cooldown_usage(ctx)
             return
 
         if action == "status" and duration is None:
             delay = channel.slowmode_delay
             current = format_duration(delay) if delay else "Disabled"
-            roles = "".join(f"\n**<@&{role_id}>:** {format_duration(wait)}"
-                            for role_id, wait in rolecooldowns.of(channel.id).items())
+            skipping = [target.mention for target, overwrite in channel.overwrites.items()
+                        if isinstance(target, discord.Role) and overwrite.bypass_slowmode]
+            bypass = f"\n**Bypass in this channel:** {', '.join(skipping)}" if skipping else ""
             await reply(ctx, "Slowmode status",
-                        f"**Channel:** {channel.mention}\n**Everyone:** {current}{roles}")
+                        f"**Channel:** {channel.mention}\n**Slowmode:** {current}{bypass}")
         elif action == "reset" and duration is None:
             if not channel.slowmode_delay:
                 await reply(ctx, "Already disabled",
@@ -264,57 +266,42 @@ class Channels(commands.Cog):
                            fields=[("Channel", channel.mention), ("Before", was),
                                    ("After", format_duration(seconds))])
         else:
-            prefix = self.bot.prefixes.get(ctx.guild)
-            await reply(
-                ctx, "Incorrect command usage",
-                f"**Check slowmode:** `{prefix}cooldown [#channel]`\n"
-                f"**Set slowmode:** `{prefix}cooldown set [#channel] [@role] 30s` (1 second to 6 hours)\n"
-                f"**Reset slowmode:** `{prefix}cooldown reset [#channel] [@role]`",
-                "warning",
-            )
+            await self.cooldown_usage(ctx)
 
-    async def role_cooldown(self, ctx, action, channel, role, seconds):
-        if action == "set" and seconds and seconds <= MAX_SLOWMODE:
-            if not channel.permissions_for(ctx.guild.me).manage_messages:
-                raise commands.BotMissingPermissions(["manage_messages"])
-            rolecooldowns.put(channel.id, role.id, int(seconds))
-            title, text = "Role slowmode set", f"{role.mention} can post every {format_duration(seconds)}"
-        elif action == "reset":
-            if not rolecooldowns.remove(channel.id, role.id):
-                await reply(ctx, "Already disabled", f"{role.mention} has no slowmode in {channel.mention}.",
-                            "warning")
-                return
-            title, text = "Role slowmode removed", f"{role.mention} is no longer slowed"
+    async def cooldown_usage(self, ctx):
+        prefix = self.bot.prefixes.get(ctx.guild)
+        await reply(
+            ctx, "Incorrect command usage",
+            f"**Check slowmode:** `{prefix}cooldown [#channel]`\n"
+            f"**Set slowmode:** `{prefix}cooldown set [#channel] 30s` (1 second to 6 hours)\n"
+            f"**Let a role skip it:** `{prefix}cooldown bypass [#channel] @role`\n"
+            f"**Turn slowmode off:** `{prefix}cooldown reset [#channel]`\n"
+            f"**Remove a role's bypass:** `{prefix}cooldown reset [#channel] @role`",
+            "warning",
+        )
+
+    async def role_bypass(self, ctx, channel, role, allow):
+        """Discord's own Bypass Slowmode permission, set for one role in one channel."""
+        # Discord only lets the bot hand out a permission that it holds itself.
+        mine = channel.permissions_for(ctx.guild.me)
+        missing = [name for name in ("manage_roles", "bypass_slowmode") if not getattr(mine, name)]
+        if missing:
+            raise commands.BotMissingPermissions(missing)
+        overwrite = channel.overwrites_for(role)
+        if allow == bool(overwrite.bypass_slowmode):
+            text = "already skips" if allow else "has no bypass for"
+            await reply(ctx, "Nothing to change", f"{role.mention} {text} slowmode in {channel.mention}.", "warning")
+            return
+        overwrite.bypass_slowmode = True if allow else None
+        await channel.set_permissions(role, overwrite=None if overwrite.is_empty() else overwrite,
+                                      reason=f"Slowmode bypass changed by {ctx.author}")
+        if allow:
+            title, text = "Slowmode bypass added", f"{role.mention} now skips slowmode in {channel.mention}."
         else:
-            wait = rolecooldowns.of(channel.id).get(role.id)
-            await reply(ctx, "Slowmode status", f"**{role.mention} in {channel.mention}:** "
-                        f"{format_duration(wait) if wait else 'Disabled'}")
-            return
-        await announce(ctx, title, f"{text} in {channel.mention}.",
-                       fields=[("Channel", channel.mention), ("Role", role.mention)])
-
-    @commands.Cog.listener()
-    async def on_message(self, message):
-        """Delete messages sent before a role's slowmode is over."""
-        author, channel = message.author, message.channel
-        if message.guild is None or author.bot or not isinstance(author, discord.Member):
-            return
-        waits = rolecooldowns.of(channel.id)
-        mine = [waits[role.id] for role in author.roles if role.id in waits]
-        allowed = channel.permissions_for(author)
-        if not mine or allowed.manage_messages or allowed.manage_channels:
-            return
-        key, now = (channel.id, author.id), message.created_at.timestamp()
-        left = self.last_sent.get(key, 0) + max(mine) - now
-        if left <= 0:
-            self.last_sent[key] = now
-            return
-        try:
-            await message.delete()
-            await channel.send(f"{author.mention}, slowmode: wait {format_duration(max(1, int(left)))}.",
-                               delete_after=5)
-        except discord.HTTPException as error:
-            logger.warning(f"Could not apply a role slowmode in {channel.id}: {error}")
+            title, text = "Slowmode bypass removed", f"{role.mention} no longer has a bypass in {channel.mention}."
+            if role.permissions.bypass_slowmode:
+                text += "\nIt still skips slowmode because the role has Bypass Slowmode for the whole server."
+        await announce(ctx, title, text, fields=[("Channel", channel.mention), ("Role", role.mention)])
 
     @cooldown.autocomplete("duration")
     async def cooldown_duration_autocomplete(self, interaction, current: str):

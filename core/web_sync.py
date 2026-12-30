@@ -149,7 +149,7 @@ class WebSync:
                 await report_log.delete(self.bot, embed_id)
             elif after and (not before or before["status"] != after["status"]):
                 await report_log.sync(self.bot, report_id)
-                await report_log.announce(self.bot, report_id)
+                await report_log.notify(self.bot, report_id)
             await self.publish("owner:reports", web_reports.listing())
             await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
             if message:

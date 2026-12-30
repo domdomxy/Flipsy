@@ -1,9 +1,8 @@
-"""Report embeds in the support server: full details for mods, outcomes for everyone."""
+"""Report embeds: full details for mods in the support server, progress by DM for the reporter."""
 import base64
 import io
 import json
 import logging
-import re
 import time
 
 import discord
@@ -15,15 +14,14 @@ logger = logging.getLogger(__name__)
 
 INVITE = "S5FfT9NPe5"
 MODS_CHANNEL = "reports"
-PUBLIC_CHANNEL = "reports-decisions"
 
-# status -> (label, colour, public outcome)
+# status -> (label, colour, what the reporter is told)
 STATUS = {
     "open": ("Open", 0xE5930C, None),
-    "review": ("In review", 0x4F56C4, "The bot owner is reviewing this report about a {kind}."),
+    "review": ("In review", 0x4F56C4, "The bot owner is reviewing your report, so it can no longer be cancelled."),
     "actioned": ("Actioned", 0x30A46C, "The reported {kind} was blacklisted from Flipsy."),
-    "dismissed": ("Dismissed", 0x8B8D98, "No action was taken."),
-    "blocked": ("Dismissed", 0x8B8D98, "No action was taken."),
+    "dismissed": ("Dismissed", 0x8B8D98, "No action was taken on your report."),
+    "blocked": ("Dismissed", 0x8B8D98, "No action was taken, and you can no longer send reports to Flipsy."),
 }
 _channels = {}
 
@@ -107,26 +105,25 @@ async def sync(bot, report_id):
         logger.warning(f"Could not log report {report_id}: {error}")
 
 
-async def announce(bot, report_id):
-    """The public progress and outcome. No names or IDs; the linked page is private to those involved."""
+async def notify(bot, report_id):
+    """DM the reporter about a review or a decision."""
     report = details(report_id)
-    target = report and STATUS[report["status"]][2] and await channel(bot, PUBLIC_CHANNEL)
-    if not target:
+    if not report or not STATUS[report["status"]][2]:
         return
     label, colour, outcome = STATUS[report["status"]]
     embed = discord.Embed(title=f"Report {report_id}: {label}", colour=colour,
                           url=dashboard(f"report/{report_id}"), description=outcome.format(kind=report["kind"]))
-    if report["note"]:
-        note = re.sub(r"<[@#][!&]?\d+>|\d{15,20}", "[hidden]", report["note"])
-        embed.add_field(name="Reason", value=clean(note), inline=False)
-    embed.add_field(name="Type", value=f"{report['kind'].title()} report")
+    embed.add_field(name=f"Reported {report['kind']}", value=clean(report["name"], 100) or f"`{report['target']}`")
     when = "Review started" if report["status"] == "review" else "Decided"
     embed.add_field(name=when, value=f"<t:{int(time.time())}:D>")
-    embed.set_footer(text="Names and IDs are kept private.")
+    if report["note"]:
+        embed.add_field(name="Reason", value=clean(report["note"]), inline=False)
+    embed.set_footer(text="You're getting this because you sent this report.")
     try:
-        await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-    except discord.HTTPException as error:
-        logger.warning(f"Could not announce report {report_id}: {error}")
+        user = bot.get_user(int(report["reporter"])) or await bot.fetch_user(int(report["reporter"]))
+        await user.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException as error:  # most often their DMs are closed
+        logger.warning(f"Could not DM the reporter of {report_id}: {error}")
 
 
 async def delete(bot, number):
