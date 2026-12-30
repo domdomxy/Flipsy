@@ -31,7 +31,7 @@ async def submit(bot, data):
         return "Report not sent: you can't report yourself or Flipsy."
     if bot.blacklist.entries.get(int(reporter)):
         return "Report not sent: you can't send reports."
-    if run("SELECT COUNT(*) FROM reports WHERE reporter = ? AND status = 'open'", reporter)[0][0] >= MAX_OPEN:
+    if run("SELECT COUNT(*) FROM reports WHERE reporter = ? AND status IN ('open', 'review')", reporter)[0][0] >= MAX_OPEN:
         return "Report not sent: wait for your open reports to be reviewed."
     if kind == "user":
         try:
@@ -61,9 +61,15 @@ async def handle(bot, user_id, data):
     action = data.get("do")
     if not found:
         return f"Report {data.get('id')} isn't in the bot's database."
-    if action not in ("dismiss", "blacklist", "reporter"):
+    if action not in ("review", "dismiss", "blacklist", "reporter"):
         return "The chosen action didn't reach Flipsy. Refresh the page and try again."
     kind, target, reporter = found[0]
+    status = run("SELECT status FROM reports WHERE id = ?", data["id"])[0][0]
+    if status not in ("open", "review"):
+        return "That report already has a decision."
+    if action == "review":
+        run("UPDATE reports SET status = 'review' WHERE id = ?", data["id"])
+        return "Report marked as in review."
     note = str(data.get("note", "")).strip()[:500]
     if len(note) < 3:
         return "Give a reason for your decision."
@@ -76,6 +82,15 @@ async def handle(bot, user_id, data):
             bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason})
         if int(target) not in bot.blacklist.entries:
             return message
-        status = "actioned" if action == "blacklist" else "dismissed"
+        status = "actioned" if action == "blacklist" else "blocked"
     run("UPDATE reports SET status = ?, note = ? WHERE id = ?", status, note, data["id"])
     return message
+
+
+def cancel(data):
+    """The reporter withdraws a report nobody has started on. Returns (removed, message)."""
+    removed = run("DELETE FROM reports WHERE id = ? AND reporter = ? AND status = 'open' RETURNING id",
+                  data.get("id"), str(data["by"]))
+    if removed:
+        return True, f"Report {data['id']} cancelled and deleted."
+    return False, "This report can't be cancelled because it's already being handled."
