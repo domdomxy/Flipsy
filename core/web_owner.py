@@ -2,9 +2,12 @@
 import discord
 
 from commands.moderation.logs import post_bot_ban
-from commands.utility.blacklist import parse_id
+from commands.utility.blacklist import log_unblocked, parse_id
 from commands.utility.blacklist_notice import notify_server, notify_unblocked, notify_user
 from commands.utility.servers import send_farewell, server_invite
+
+
+REASON_MAX = 300  # characters typed by whoever blacklists or unblacklists
 
 
 async def owner_ids(bot):
@@ -29,7 +32,7 @@ def servers(bot):
     return result
 
 
-async def act(bot, guild, user_id, action):
+async def act(bot, guild, user_id, action, reason=""):
     """Returns the message for the owner, or None if the person isn't the owner."""
     if str(user_id) not in await owner_ids(bot):  # checked here too, never trust the website alone
         return None
@@ -39,11 +42,14 @@ async def act(bot, guild, user_id, action):
     if action not in ("leave", "blacklist"):
         return "Unknown action."
     name = discord.utils.escape_markdown(guild.name)
+    reason = str(reason).strip()[:REASON_MAX]
     if action == "blacklist":
-        bot.blacklist.add(guild.id, "server", "", guild.name)
+        if len(reason) < 3:
+            return "Give a reason for the blacklist."
+        bot.blacklist.add(guild.id, "server", reason, guild.name)
         await notify_server(bot, guild)
         await post_bot_ban(bot, "blacklist", "Server banned from the bot",
-                           fields=[("Server", f"{name}\n`{guild.id}`")])
+                           fields=[("Server", f"{name}\n`{guild.id}`")], reason=reason)
     else:
         await send_farewell(bot, guild)
     try:
@@ -68,23 +74,28 @@ async def change_blacklist(bot, user_id, data, allowed=False):
     if target is None or kind not in ("user", "server"):
         return "Enter a valid ID (15 to 20 digits)."
     entry = bot.blacklist.entries.get(target)
+    # reports add their ID after the reason, so leave room for it
+    reason = str(data.get("reason", "")).strip()[:REASON_MAX + 20]
     if action == "remove":
-        if not bot.blacklist.remove(target):
+        if not entry:
             return "That ID isn't blacklisted."
-        if entry[0] == "user":
-            await notify_unblocked(bot, target)
-            details = {"target": bot.get_user(target) or discord.Object(target)}
-        else:
-            details = {"fields": [("Server", f"`{target}`")]}
-        await post_bot_ban(bot, "unblacklist", "Bot ban lifted", **details)
-        return "Removed from the blacklist."
+        if len(reason) < 3:
+            return "Give a reason for removing them from the blacklist."
+        name = bot.blacklist.names.get(target, "")
+        bot.blacklist.remove(target)
+        message = "Removed from the blacklist."
+        if entry[0] == "user" and not await notify_unblocked(bot, target, reason, entry[1]):
+            message += " I couldn't DM them."
+        await log_unblocked(bot, target, entry, name, reason, user_id)
+        return message
     if action != "add":
         return "Unknown action."
     if entry:
         return "That ID is already blacklisted."
     if target == bot.user.id or str(target) in await owner_ids(bot):
         return "You can't blacklist the bot or its owner."
-    reason = data.get("reason", "").strip()[:100]
+    if len(reason) < 3:
+        return "Give a reason for the blacklist."
     if kind == "user":
         try:
             name = str(bot.get_user(target) or await bot.fetch_user(target))

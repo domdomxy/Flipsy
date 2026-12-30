@@ -22,6 +22,18 @@ def parse_id(text):
     return int(match[1] or match[2]) if match else None
 
 
+async def log_unblocked(bot, target, entry, name, reason, by):
+    """The support server's record of a lifted ban. entry is (kind, old reason)."""
+    kind, previous = entry
+    fields = []
+    if kind == "server":
+        fields.append(("Server", f"{discord.utils.escape_markdown(name) or 'Unknown'}\n`{target}`"))
+    fields.append(("Lifted by", f"<@{by}>"))
+    fields.append(("Was blacklisted for", discord.utils.escape_markdown(previous or "No reason recorded")))
+    user = (bot.get_user(target) or discord.Object(target)) if kind == "user" else None
+    await post_bot_ban(bot, "unblacklist", "Bot ban lifted", target=user, fields=fields, reason=reason)
+
+
 class Blacklisting(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -82,9 +94,13 @@ class Blacklisting(commands.Cog):
         if target == self.bot.user.id or await self.bot.is_owner(discord.Object(target)):
             await reply(ctx, "Blacklist", "You can't blacklist the bot or its owner.", "warning")
             return
+        if len(reason.strip()) < 3:
+            await reply(ctx, "Blacklist", "Give a reason. They'll see it in the notice.", "warning")
+            return
+        reason = reason.strip()[:300]
         await ctx.defer(ephemeral=True)
         already = target in self.bot.blacklist.entries
-        self.bot.blacklist.add(target, "user", reason[:100], await self.user_name(target))
+        self.bot.blacklist.add(target, "user", reason, await self.user_name(target))
         answer = f"<@{target}> can no longer use the bot."
         if not already and not await notify_user(self.bot, target):
             answer += " I couldn't DM them."
@@ -92,7 +108,7 @@ class Blacklisting(commands.Cog):
         if not already:
             await post_bot_ban(self.bot, "blacklist", "User banned from the bot",
                                target=self.bot.get_user(target) or discord.Object(target),
-                               reason=reason[:100])
+                               reason=reason)
 
     @blacklist.command(name="server", **meta("blacklist server"))
     @commands.is_owner()
@@ -102,39 +118,45 @@ class Blacklisting(commands.Cog):
         if target is None or server.startswith("<"):
             await reply(ctx, "Blacklist", "Give a server ID.", "warning")
             return
+        if len(reason.strip()) < 3:
+            await reply(ctx, "Blacklist", "Give a reason. The server will see it in the notice.", "warning")
+            return
+        reason = reason.strip()[:300]
         guild = self.bot.get_guild(target)
         already = target in self.bot.blacklist.entries
-        self.bot.blacklist.add(target, "server", reason[:100], guild.name if guild else "")
+        self.bot.blacklist.add(target, "server", reason, guild.name if guild else "")
         answer = f"Server `{target}` is blacklisted." + (" Leaving it now." if guild else "")
         # Answer first: this command may have been used inside that server.
         await reply(ctx, "Blacklist", answer, "success")
         if not already:
             name = discord.utils.escape_markdown(guild.name) if guild else "Unknown"
             await post_bot_ban(self.bot, "blacklist", "Server banned from the bot",
-                               fields=[("Server", f"{name}\n`{target}`")], reason=reason[:100])
+                               fields=[("Server", f"{name}\n`{target}`")], reason=reason)
         if guild:
             await self.leave(guild)
 
     @blacklist.command(name="remove", **meta("blacklist remove"))
     @commands.is_owner()
-    @app_commands.describe(target="User or server ID")
-    async def unblock(self, ctx, target: str):
+    @app_commands.describe(target="User or server ID", reason="Why it's being lifted")
+    async def unblock(self, ctx, target: str, *, reason: str = ""):
         target_id = parse_id(target)
-        kind, _ = self.bot.blacklist.entries.get(target_id, (None, ""))
-        if not self.bot.blacklist.remove(target_id):
+        entry = self.bot.blacklist.entries.get(target_id)
+        if not entry:
             await reply(ctx, "Blacklist", "That ID isn't blacklisted.", "warning")
             return
+        reason = reason.strip()[:300]
+        if len(reason) < 3:
+            await reply(ctx, "Blacklist", "Give a reason for removing them.", "warning")
+            return
+        name = self.bot.blacklist.names.get(target_id, "")
+        self.bot.blacklist.remove(target_id)
         answer = "Removed from the blacklist."
-        if kind == "user":  # the bot has left blacklisted servers, so it can't post there
+        if entry[0] == "user":  # the bot has left blacklisted servers, so it can't post there
             await ctx.defer(ephemeral=True)
-            if not await notify_unblocked(self.bot, target_id):
+            if not await notify_unblocked(self.bot, target_id, reason, entry[1]):
                 answer += " I couldn't DM them."
         await reply(ctx, "Blacklist", answer, "success")
-        if kind == "user":
-            details = {"target": self.bot.get_user(target_id) or discord.Object(target_id)}
-        else:
-            details = {"fields": [("Server", f"`{target_id}`")]}
-        await post_bot_ban(self.bot, "unblacklist", "Bot ban lifted", **details)
+        await log_unblocked(self.bot, target_id, entry, name, reason, ctx.author.id)
 
 
 async def setup(bot):

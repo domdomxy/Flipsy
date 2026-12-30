@@ -21,6 +21,9 @@ def run(query, *values):
                 db.execute("ALTER TABLE reports ADD COLUMN note TEXT DEFAULT ''")
             if "handled_by" not in [column[1] for column in db.execute("PRAGMA table_info(reports)")]:
                 db.execute("ALTER TABLE reports ADD COLUMN handled_by TEXT DEFAULT ''")
+            # what the reported user or server was told, kept apart from the reporter's reason
+            if "target_note" not in [column[1] for column in db.execute("PRAGMA table_info(reports)")]:
+                db.execute("ALTER TABLE reports ADD COLUMN target_note TEXT DEFAULT ''")
             return db.execute(query, values).fetchall()
 
 
@@ -52,8 +55,11 @@ async def submit(bot, data):
 
 
 def listing():
-    keys = ("id", "kind", "target", "targetName", "server", "reason", "reporter", "reporterName", "status", "created", "note")
-    return [dict(zip(keys, row)) for row in run("SELECT * FROM reports ORDER BY created DESC LIMIT 300")]
+    keys = ("id", "kind", "target", "targetName", "server", "reason", "reporter", "reporterName", "status", "created", "note", "targetReason")
+    # columns are named because older databases don't all have them in the same order
+    query = ("SELECT id, kind, target, target_name, server, reason, reporter, reporter_name, status, created, note, "
+             "target_note FROM reports ORDER BY created DESC LIMIT 300")
+    return [dict(zip(keys, row)) for row in run(query)]
 
 
 def moderators(bot):
@@ -86,19 +92,26 @@ async def handle(bot, user_id, data):
     note = str(data.get("note", "")).strip()[:500]
     if len(note) < 3:
         return "Give a reason for your decision."
-    message, status = "Report dismissed.", "dismissed"
+    message, status, sent_reason = "Report dismissed.", "dismissed", ""
     if action != "dismiss":
         if action == "reporter":
             kind, target = "user", reporter
         if not owner and kind == "user" and target in moderators(bot):
             return "Only the bot owner can blacklist a moderator."
-        reason = f"{note[:200]} ({data['id']})"
+        # never reuse the reporter's reason here, the two people read different messages
+        target_reason = str(data.get("targetNote", "")).strip()[:web_owner.REASON_MAX]
+        if len(target_reason) < 3:
+            return f"Give a reason to send to the blacklisted {kind}."
+        reason = f"{target_reason} ({data['id']})"
+        already = int(target) in bot.blacklist.entries
         message = await web_owner.change_blacklist(
             bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason}, allowed=True)
         if int(target) not in bot.blacklist.entries:
             return message
         status = "actioned" if action == "blacklist" else "blocked"
-    run("UPDATE reports SET status = ?, note = ?, handled_by = ? WHERE id = ?", status, note, str(user_id), data["id"])
+        sent_reason = "" if already else target_reason  # nothing is sent if they were already blacklisted
+    run("UPDATE reports SET status = ?, note = ?, target_note = ?, handled_by = ? WHERE id = ?",
+        status, note, sent_reason, str(user_id), data["id"])
     return message
 
 

@@ -57,10 +57,25 @@ async def send_dm(bot, user_id, **message):
     return True
 
 
-async def notify_unblocked(bot, user_id):
+def support_button():
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Open the support server", url=SUPPORT_INVITE))
+    return view
+
+
+async def notify_unblocked(bot, user_id, reason, previous=""):
+    """DM the user that they're back. Returns False if Discord wouldn't deliver it."""
     embed = build_notice(
-        bot, "Removed from the blacklist", f"You can use {bot_name(bot)} again.", GREEN)
-    return await send_dm(bot, user_id, embed=embed)
+        bot, "Your blacklist has been lifted",
+        f"**Welcome back.** You can use {bot_name(bot)} again, and every command works as before.\n"
+        "Run `/help` to see what's available.",
+        GREEN, footer=f"Your ID: {user_id}")
+    embed.add_field(name="Why it was lifted", value=discord.utils.escape_markdown(reason)[:1024], inline=False)
+    if previous:
+        embed.add_field(name="Original blacklist reason",
+                        value=discord.utils.escape_markdown(previous)[:1024], inline=False)
+    embed.add_field(name="Lifted on", value=discord.utils.format_dt(discord.utils.utcnow(), "F"), inline=False)
+    return await send_dm(bot, user_id, embed=embed, view=support_button())
 
 
 async def notify_user(bot, user_id):

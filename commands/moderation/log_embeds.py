@@ -17,7 +17,7 @@ COLORS = {
     "blacklist": RED, "unblacklist": GREEN, "antiraid": BLUE, "antispam": ORANGE, "lockdown": RED,
 }
 WITH_REASON = frozenset({"warn", "ban", "softban", "unban", "kick", "timeout", "untimeout", "mute", "unmute",
-                         "blacklist"})
+                         "blacklist", "unblacklist"})
 LABELLED = re.compile(r"\*\*(.+?):\*\* (.+)")
 
 

@@ -46,9 +46,9 @@ def message_id(report_id):
 
 
 def details(report_id):
-    found = run("SELECT kind, target, target_name, server, reason, reporter, reporter_name, status, created, note, handled_by "
-                "FROM reports WHERE id = ?", report_id)
-    keys = ("kind", "target", "name", "server", "reason", "reporter", "reporter_name", "status", "created", "note", "handled_by")
+    found = run("SELECT kind, target, target_name, server, reason, reporter, reporter_name, status, created, note, handled_by, "
+                "target_note FROM reports WHERE id = ?", report_id)
+    keys = ("kind", "target", "name", "server", "reason", "reporter", "reporter_name", "status", "created", "note", "handled_by", "target_note")
     return dict(zip(keys, found[0])) if found else None
 
 
@@ -76,7 +76,10 @@ def mods_embed(bot, report_id, report):
                         value=f"<@{report['handled_by']}>" + (f"\n{clean(str(person), 100)}" if person else ""),
                         inline=False)
     if report["note"]:
-        embed.add_field(name="Decision reason", value=clean(report["note"]), inline=False)
+        embed.add_field(name="Reason sent to the reporter", value=clean(report["note"]), inline=False)
+    if report["target_note"]:
+        who = "reporter (blacklist notice)" if report["status"] == "blocked" else f"reported {report['kind']}"
+        embed.add_field(name=f"Reason sent to the {who}", value=clean(report["target_note"]), inline=False)
     return embed
 
 

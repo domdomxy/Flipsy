@@ -75,6 +75,10 @@ FILTERS = {  # key: (label, keeps a server)
 }
 
 
+def action_needs_reason(action, reason):
+    return action == "blacklist" and len(reason) < 3
+
+
 def when(moment, style="d"):
     return discord.utils.format_dt(moment, style) if moment else "unknown"
 
@@ -89,6 +93,21 @@ class SearchForm(discord.ui.Modal, title="Search servers"):
     async def on_submit(self, interaction):
         self.view.search, self.view.page = self.query.value.strip(), 0
         await self.view.update(interaction)
+
+
+class BlacklistReasonForm(discord.ui.Modal, title="Leave and blacklist"):
+    reason = discord.ui.TextInput(label="Reason shown to the server", style=discord.TextStyle.paragraph,
+                                  min_length=3, max_length=300)
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+
+    async def on_submit(self, interaction):
+        if self.view.action != "blacklist":  # cancelled while the form was open
+            await interaction.response.send_message("That was cancelled.", ephemeral=True)
+            return
+        await self.view.confirm(interaction, self.reason.value.strip())
 
 
 class ServersView(discord.ui.View):
@@ -136,7 +155,7 @@ class ServersView(discord.ui.View):
         danger, plain = discord.ButtonStyle.danger, discord.ButtonStyle.secondary
         if self.action:
             label = "Confirm leave" if self.action == "leave" else "Confirm leave and blacklist"
-            self.add_button(label, danger, self.confirm)
+            self.add_button(label, danger, self.confirm if self.action == "leave" else self.open_reason)
             self.add_button("Cancel", plain, self.cancel)
             return
         if self.selected:
@@ -274,17 +293,23 @@ class ServersView(discord.ui.View):
         self.action = None
         await self.update(interaction)
 
-    async def confirm(self, interaction):
+    async def open_reason(self, interaction):
+        await interaction.response.send_modal(BlacklistReasonForm(self))
+
+    async def confirm(self, interaction, reason=""):
+        if action_needs_reason(self.action, reason):
+            await interaction.response.send_message("Give a reason for the blacklist.", ephemeral=True)
+            return
         guild, action = self.selected, self.action
         self.selected = self.action = None
         # Sending the goodbye and leaving can take longer than a button click allows.
         await interaction.response.defer()
         name = discord.utils.escape_markdown(guild.name)
         if action == "blacklist":
-            self.bot.blacklist.add(guild.id, "server", "", guild.name)
+            self.bot.blacklist.add(guild.id, "server", reason, guild.name)
             await notify_server(self.bot, guild)
             await post_bot_ban(self.bot, "blacklist", "Server banned from the bot",
-                               fields=[("Server", f"{name}\n`{guild.id}`")])
+                               fields=[("Server", f"{name}\n`{guild.id}`")], reason=reason)
         else:
             await send_farewell(self.bot, guild)
         try:

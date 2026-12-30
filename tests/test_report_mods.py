@@ -23,7 +23,8 @@ class ModeratorTests(unittest.IsolatedAsyncioTestCase):
         self.bot.blacklist.entries = {}
 
     async def decide(self, by, action="dismiss"):
-        return await web_reports.handle(self.bot, by, {"id": "R-1", "do": action, "note": "checked"})
+        return await web_reports.handle(self.bot, by, {"id": "R-1", "do": action, "note": "checked",
+                                                  "targetNote": "you spammed"})
 
     def status(self):
         return report_log.details("R-1")["status"]
@@ -51,3 +52,9 @@ class ModeratorTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(web_owner, "change_blacklist", AsyncMock(return_value="done")) as change:
             await self.decide(4, "blacklist")
         self.assertTrue(change.await_args.kwargs["allowed"])
+        self.assertEqual(change.await_args.args[2]["reason"], "you spammed (R-1)")
+
+    async def test_blacklisting_needs_a_reason_for_the_target(self):
+        answer = await web_reports.handle(self.bot, 1, {"id": "R-1", "do": "blacklist", "note": "checked"})
+        self.assertEqual(answer, "Give a reason to send to the blacklisted user.")
+        self.assertEqual(self.status(), "open")

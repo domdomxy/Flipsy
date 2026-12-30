@@ -168,7 +168,8 @@ class WebSync:
             return
         if action["type"] == "owner":
             by = int(action["data"]["by"])
-            message = await web_owner.act(self.bot, guild, by, action["data"].get("do"))
+            message = await web_owner.act(self.bot, guild, by, action["data"].get("do"),
+                                          action["data"].get("reason", ""))
             if message:
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
