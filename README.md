@@ -4,7 +4,7 @@ A Discord bot for moderation, levels, music, games, tickets and more, based on F
 
 - Website and dashboard: https://flipsy-website.vercel.app ([source](https://github.com/domdomxy/Flipsy-website))
 - Support server: https://discord.gg/S5FfT9NPe5
-- NoodleCore community: https://discord.gg/MwnzSq3a
+- NoodleCore community: https://discord.gg/rUNsVDxbHa
 
 ## Setup
 
