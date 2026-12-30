@@ -1,7 +1,4 @@
 """Report embeds: full details for mods in the support server, progress by DM for the reporter."""
-import base64
-import io
-import json
 import logging
 import time
 
@@ -83,15 +80,6 @@ def mods_embed(bot, report_id, report):
     return embed
 
 
-async def screenshots(bot, report_id):
-    try:
-        stored = json.loads(await bot.prefixes._remote("GET", f"reportimg:{report_id}") or "[]")
-        return [discord.File(io.BytesIO(base64.b64decode(data.split(",", 1)[1])), filename=f"{report_id}-{n}.jpg")
-                for n, data in enumerate(stored[:3], 1)]
-    except (ValueError, IndexError):
-        return []
-
-
 async def sync(bot, report_id):
     """Post the mods' embed, or bring it up to date."""
     report = details(report_id)
@@ -103,8 +91,8 @@ async def sync(bot, report_id):
         if number:
             await target.get_partial_message(number).edit(embed=embed)
         else:
-            sent = await target.send(embed=embed, files=await screenshots(bot, report_id),
-                                     allowed_mentions=discord.AllowedMentions.none())
+            # screenshots stay on the report page, which the embed title links to
+            sent = await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
             run("UPDATE reports SET log_message = ? WHERE id = ?", sent.id, report_id)
     except discord.HTTPException as error:
         logger.warning(f"Could not log report {report_id}: {error}")
