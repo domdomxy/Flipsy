@@ -12,6 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from core.website import add_footer
 from core.ui import COLORS
 
 from core.config import ECONOMY_DATABASE
@@ -142,6 +143,7 @@ class ReminderView(discord.ui.LayoutView):
             *(discord.ui.ActionRow(*switches[start:start + 2]) for start in range(0, len(switches), 2)),
             discord.ui.ActionRow(*everything),
             accent_colour=COLORS["brand"]))
+        add_footer(self)
 
     async def interaction_check(self, interaction: discord.Interaction):
         if interaction.user.id == self.user.id:

@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core.website import add_footer
 from core.box import box, disable
 from core.ui import COLORS, make_embed, reply
 
@@ -65,6 +66,7 @@ class HelpView(discord.ui.LayoutView):
         self.add_item(discord.ui.Container(
             discord.ui.TextDisplay(self.text()), discord.ui.Separator(), discord.ui.ActionRow(menu),
             accent_colour=COLORS["brand"]))
+        add_footer(self)
 
     async def interaction_check(self, interaction):
         if interaction.user.id == self.owner_id:

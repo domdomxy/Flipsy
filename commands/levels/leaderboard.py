@@ -5,6 +5,7 @@ import math
 import discord
 
 from commands.economy import ranks
+from core.website import add_footer
 from commands.economy.kitchen import coins
 
 from .cards import create_economy_leaderboard_card, create_leaderboard_card
@@ -140,6 +141,7 @@ class LeaderboardView(discord.ui.LayoutView):
             accent_colour=discord.Colour.blurple(),
         ))
         self.add_item(discord.ui.ActionRow(*pages))  # outside the box, under it
+        add_footer(self)
         return file
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:

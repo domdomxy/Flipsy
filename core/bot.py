@@ -14,7 +14,7 @@ from .config import EXTENSIONS
 from .prefixes import PrefixStore
 from .ratelimit import RateLimit
 from .visibility import is_private
-from .website import suggest_website
+from .website import suggest_website, website_link, with_link
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,15 @@ ACTIVITIES = (
 
 
 class BoomerContext(commands.Context):
+    replied = False  # the website link goes on the first successful answer only
+
     async def send(self, *args, **kwargs):
+        # Warnings and errors ask to be ephemeral; they shouldn't carry a link.
+        if not self.replied and not kwargs.get("ephemeral"):
+            link = website_link(self)
+            if link:
+                args, kwargs = with_link(link, args, kwargs)
+        self.replied = True
         # core.visibility decides which slash replies are private; prefix replies are always public.
         if self.interaction is not None:
             kwargs.setdefault("ephemeral", is_private(self.command))
