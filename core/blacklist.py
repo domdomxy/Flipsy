@@ -1,5 +1,6 @@
 """Users and servers the bot refuses to serve, saved in SQLite."""
 import sqlite3
+import time
 from contextlib import closing
 
 import discord
@@ -16,6 +17,12 @@ class Blacklist:
         self._run("CREATE TABLE IF NOT EXISTS blacklist (target_id INTEGER PRIMARY KEY, kind TEXT, reason TEXT)")
         if "name" not in [column[1] for column in self._run("PRAGMA table_info(blacklist)")]:
             self._run("ALTER TABLE blacklist ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+        columns = [column[1] for column in self._run("PRAGMA table_info(blacklist)")]
+        if "added_at" not in columns:  # entries made before this have no date or author
+            self._run("ALTER TABLE blacklist ADD COLUMN added_at INTEGER")
+            self._run("ALTER TABLE blacklist ADD COLUMN added_by TEXT")
+        self.added = {target: (at, by) for target, at, by
+                      in self._run("SELECT target_id, added_at, added_by FROM blacklist")}
         # Names are only for listing and searching.
         self.names = dict(self._run("SELECT target_id, name FROM blacklist"))
         # Checked on every message, so keep it in memory.
@@ -27,16 +34,20 @@ class Blacklist:
             with db:
                 return db.execute(query, parameters).fetchall()
 
-    def add(self, target_id, kind, reason, name=""):
+    def add(self, target_id, kind, reason, name="", by=None):
         """kind is "user" or "server"."""
-        self._run("INSERT OR REPLACE INTO blacklist (target_id, kind, reason, name) VALUES (?, ?, ?, ?)",
-                  target_id, kind, reason, name)
+        # editing the reason keeps the original date and author
+        at, by = self.added[target_id] if target_id in self.entries else (int(time.time()), by and str(by))
+        self._run("INSERT OR REPLACE INTO blacklist (target_id, kind, reason, name, added_at, added_by) "
+                  "VALUES (?, ?, ?, ?, ?, ?)", target_id, kind, reason, name, at, by)
+        self.added[target_id] = (at, by)
         self.names[target_id] = name
         self.entries[target_id] = (kind, reason)
 
     def remove(self, target_id):
         self._run("DELETE FROM blacklist WHERE target_id = ?", target_id)
         self.names.pop(target_id, None)
+        self.added.pop(target_id, None)
         return self.entries.pop(target_id, None) is not None
 
     def blocks(self, user=None, guild=None):

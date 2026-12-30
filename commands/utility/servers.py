@@ -306,7 +306,7 @@ class ServersView(discord.ui.View):
         await interaction.response.defer()
         name = discord.utils.escape_markdown(guild.name)
         if action == "blacklist":
-            self.bot.blacklist.add(guild.id, "server", reason, guild.name)
+            self.bot.blacklist.add(guild.id, "server", reason, guild.name, by=interaction.user.id)
             await notify_server(self.bot, guild)
             await post_bot_ban(self.bot, "blacklist", "Server banned from the bot",
                                fields=[("Server", f"{name}\n`{guild.id}`")], reason=reason)

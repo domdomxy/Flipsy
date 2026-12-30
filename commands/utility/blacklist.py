@@ -100,7 +100,7 @@ class Blacklisting(commands.Cog):
         reason = reason.strip()[:300]
         await ctx.defer(ephemeral=True)
         already = target in self.bot.blacklist.entries
-        self.bot.blacklist.add(target, "user", reason, await self.user_name(target))
+        self.bot.blacklist.add(target, "user", reason, await self.user_name(target), by=ctx.author.id)
         answer = f"<@{target}> can no longer use the bot."
         if not already and not await notify_user(self.bot, target):
             answer += " I couldn't DM them."
@@ -124,7 +124,7 @@ class Blacklisting(commands.Cog):
         reason = reason.strip()[:300]
         guild = self.bot.get_guild(target)
         already = target in self.bot.blacklist.entries
-        self.bot.blacklist.add(target, "server", reason, guild.name if guild else "")
+        self.bot.blacklist.add(target, "server", reason, guild.name if guild else "", by=ctx.author.id)
         answer = f"Server `{target}` is blacklisted." + (" Leaving it now." if guild else "")
         # Answer first: this command may have been used inside that server.
         await reply(ctx, "Blacklist", answer, "success")

@@ -158,7 +158,9 @@ class WebSync:
             return
         if action["type"] == "blacklist":  # not tied to a server the bot is in
             by = int(action["data"]["by"])
-            message = await web_owner.change_blacklist(self.bot, by, action["data"])
+            # moderators may lift a blacklist, only the owner adds one from this page
+            lifting = action["data"].get("do") == "remove" and str(by) in web_reports.moderators(self.bot)
+            message = await web_owner.change_blacklist(self.bot, by, action["data"], allowed=lifting)
             if message:
                 await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)

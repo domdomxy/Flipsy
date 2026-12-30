@@ -46,7 +46,7 @@ async def act(bot, guild, user_id, action, reason=""):
     if action == "blacklist":
         if len(reason) < 3:
             return "Give a reason for the blacklist."
-        bot.blacklist.add(guild.id, "server", reason, guild.name)
+        bot.blacklist.add(guild.id, "server", reason, guild.name, by=user_id)
         await notify_server(bot, guild)
         await post_bot_ban(bot, "blacklist", "Server banned from the bot",
                            fields=[("Server", f"{name}\n`{guild.id}`")], reason=reason)
@@ -60,8 +60,14 @@ async def act(bot, guild, user_id, action, reason=""):
 
 
 def blacklist(bot):
-    return [{"id": str(target), "kind": kind, "reason": reason or "", "name": bot.blacklist.names.get(target, "")}
-            for target, (kind, reason) in bot.blacklist.entries.items()]
+    result = []
+    for target, (kind, reason) in bot.blacklist.entries.items():
+        at, by = bot.blacklist.added.get(target, (None, None))
+        person = by and bot.get_user(int(by))
+        result.append({"id": str(target), "kind": kind, "reason": reason or "",
+                       "name": bot.blacklist.names.get(target, ""), "at": at, "by": by or "",
+                       "byName": str(person) if person else ""})
+    return result
 
 
 async def change_blacklist(bot, user_id, data, allowed=False):
@@ -101,14 +107,14 @@ async def change_blacklist(bot, user_id, data, allowed=False):
             name = str(bot.get_user(target) or await bot.fetch_user(target))
         except discord.HTTPException:
             return "No Discord user has that ID."
-        bot.blacklist.add(target, kind, reason, name)
+        bot.blacklist.add(target, kind, reason, name, by=user_id)
         await notify_user(bot, target)
         await post_bot_ban(bot, "blacklist", "User banned from the bot",
                            target=bot.get_user(target) or discord.Object(target), reason=reason)
         return f"{name} can no longer use the bot."
     guild = bot.get_guild(target)
     name = guild.name if guild else ""
-    bot.blacklist.add(target, kind, reason, name)
+    bot.blacklist.add(target, kind, reason, name, by=user_id)
     await post_bot_ban(bot, "blacklist", "Server banned from the bot",
                        fields=[("Server", f"{discord.utils.escape_markdown(name) or 'Unknown'}\n`{target}`")],
                        reason=reason)
