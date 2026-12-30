@@ -8,9 +8,11 @@ IDS = {
     **{f"k{n}": ("kitchen", key) for n, key in enumerate(("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm"), 1)},
     **{f"b{n}": ("backgrounds", key) for n, key in enumerate((
         "default", "sunset", "ocean", "neon", "crimson", "royal", "galaxy", "broth", "naruto", "stall",
-        "ramen", "jiro", "wave", "earthrise", "pillars", "cliffs", "fuji", "starry"), 1)},
+        "ramen", "jiro", "wave", "earthrise", "pillars", "cliffs", "fuji", "starry",
+        "aurora", "lilies", "bluemarble", "spiral", "wanderer", "sunrise", "cypresses", "deepfield"), 1)},
     **{f"l{n}": ("boards", key) for n, key in enumerate((
-        "default", "aurora", "lilies", "wave", "bluemarble", "fuji", "spiral", "cliffs", "starry"), 1)},
+        "default", "aurora", "lilies", "wave", "bluemarble", "fuji", "spiral", "cliffs", "starry",
+        "earthrise", "pillars", "wanderer", "sunrise", "cypresses", "deepfield"), 1)},
     **{f"f{n}": ("frames", key) for n, key in enumerate((
         "none", "gold_ring", "neon_ring", "flame", "crown", "starlight", "rainbow", "noodle",
         "narutomaki", "cat_ears", "sakura", "halo"), 1)},

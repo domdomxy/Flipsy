@@ -23,6 +23,14 @@ BACKGROUNDS = {
     "cliffs": ("Cosmic Cliffs", "Webb's view of the Carina Nebula", 9000, ((40, 80, 130), (120, 66, 34)), "image"),
     "fuji": ("Red Fuji", "Hokusai's mountain on a clear morning", 7000, ((120, 60, 50), (40, 60, 90)), "image"),
     "starry": ("The Starry Night", "Van Gogh's swirling sky", 10000, ((30, 50, 100), (16, 22, 48)), "image"),
+    "aurora": ("Northern Lights", "An aurora over an Alaskan lake", 5000, ((30, 110, 90), (12, 20, 40)), "image"),
+    "lilies": ("Water Lilies", "Monet's pond, painted in 1906", 6000, ((60, 100, 110), (30, 50, 60)), "image"),
+    "bluemarble": ("Blue Marble", "The whole Earth, seen from Apollo 17", 7000, ((30, 60, 110), (8, 8, 16)), "image"),
+    "spiral": ("Spiral Galaxy", "Hubble's portrait of NGC 4414", 8000, ((60, 50, 90), (10, 10, 20)), "image"),
+    "wanderer": ("Sea of Fog", "Friedrich's wanderer above the clouds", 7500, ((120, 130, 140), (40, 45, 55)), "image"),
+    "sunrise": ("Impression, Sunrise", "Monet's harbour at dawn", 6500, ((90, 120, 140), (50, 60, 80)), "image"),
+    "cypresses": ("Wheat and Cypresses", "Van Gogh's windy summer field", 8500, ((150, 140, 60), (40, 80, 60)), "image"),
+    "deepfield": ("Deep Field", "Thousands of galaxies, seen by Hubble", 12000, ((30, 30, 50), (6, 6, 12)), "image"),
 }
 
 # Leaderboard backgrounds, all pictures (see pictures.py). key: (name, description, price)
@@ -36,6 +44,12 @@ BOARDS = {
     "spiral": ("Spiral Galaxy", "Hubble's portrait of NGC 4414", 8000),
     "cliffs": ("Cosmic Cliffs", "Webb's view of the Carina Nebula", 9000),
     "starry": ("The Starry Night", "Van Gogh's swirling sky", 10000),
+    "earthrise": ("Earthrise", "Earth seen from the Moon, Apollo 8", 7000),
+    "pillars": ("Pillars of Creation", "Hubble's view of the Eagle Nebula", 8000),
+    "wanderer": ("Sea of Fog", "Friedrich's wanderer above the clouds", 7500),
+    "sunrise": ("Impression, Sunrise", "Monet's harbour at dawn", 6500),
+    "cypresses": ("Wheat and Cypresses", "Van Gogh's windy summer field", 8500),
+    "deepfield": ("Deep Field", "Thousands of galaxies, seen by Hubble", 12000),
 }
 
 # key: (name, description, price)

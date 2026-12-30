@@ -28,6 +28,7 @@ LOOKS = {
     "jiro": "\U0001F969", "wave": "\U0001F30A", "earthrise": "\U0001F30D", "pillars": "\u2601\uFE0F",
     "cliffs": "\u26F0\uFE0F", "fuji": "\U0001F5FB", "starry": "\U0001F320",
     "aurora": "\u2744\uFE0F", "lilies": "\U0001FAB7", "bluemarble": "\U0001F30F", "spiral": "\U0001F300",
+    "wanderer": "\U0001F32B\uFE0F", "sunrise": "\U0001F305", "cypresses": "\U0001F33E", "deepfield": "\U0001F52D",
     "none": "\u26AA", "gold_ring": "\U0001F48D", "neon_ring": "\U0001F4A0", "flame": "\U0001F525",
     "crown": "\U0001F451", "starlight": "\u2728", "rainbow": "\U0001F308", "noodle": "\U0001F962",
     "narutomaki": "\U0001F365", "cat_ears": "\U0001F431", "sakura": "\U0001F338", "halo": "\U0001F607",

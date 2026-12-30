@@ -30,6 +30,10 @@ PICTURES = {
     "lilies": ("Claude Monet - Water Lilies - 1906, Ryerson.jpg", 0.5),
     "bluemarble": ("The Earth seen from Apollo 17.jpg", 0.5),
     "spiral": ("NGC 4414 (NASA-med).jpg", 0.5),
+    "wanderer": ("Caspar David Friedrich - Wanderer above the sea of fog.jpg", 0.3),
+    "sunrise": ("Monet - Impression, Sunrise.jpg", 0.5),
+    "cypresses": ("Wheat-Field-with-Cypresses-(1889)-Vincent-van-Gogh-Met.jpg", 0.5),
+    "deepfield": ("Hubble ultra deep field high rez edit1.jpg", 0.5),
 }
 _failed = {}  # key -> when the download last failed
 
