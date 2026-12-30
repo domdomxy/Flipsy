@@ -130,13 +130,18 @@ class WebSync:
         }
 
     async def apply(self, action):
-        if action["type"] in ("report", "report_do"):
+        if action["type"] in ("report", "report_do", "report_cancel"):
             data = action["data"]
             report_id = data.get("id")
             before = report_log.details(report_id)
             embed_id = report_log.message_id(report_id)  # read before a cancel removes the row
             if action["type"] == "report":
                 key, message = f"reportnotice:{data['by']}", await web_reports.submit(self.bot, data)
+            elif action["type"] == "report_cancel":
+                removed, message = web_reports.cancel(data)
+                key = f"reportnotice:{data['by']}"
+                if removed:
+                    await self.bot.prefixes._remote("DEL", f"reportimg:{report_id}")
             else:
                 key, message = f"ownernotice:{data['by']}", await web_reports.handle(self.bot, int(data["by"]), data)
             after = report_log.details(report_id)

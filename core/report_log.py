@@ -20,7 +20,7 @@ PUBLIC_CHANNEL = "reports-decisions"
 # status -> (label, colour, public outcome)
 STATUS = {
     "open": ("Open", 0xE5930C, None),
-    "review": ("In review", 0x4F56C4, None),
+    "review": ("In review", 0x4F56C4, "The bot owner is reviewing this report about a {kind}."),
     "actioned": ("Actioned", 0x30A46C, "The reported {kind} was blacklisted from Flipsy."),
     "dismissed": ("Dismissed", 0x8B8D98, "No action was taken."),
     "blocked": ("Dismissed", 0x8B8D98, "No action was taken."),
@@ -108,19 +108,20 @@ async def sync(bot, report_id):
 
 
 async def announce(bot, report_id):
-    """The public outcome. No names or IDs, so nobody is exposed."""
+    """The public progress and outcome. No names or IDs; the linked page is private to those involved."""
     report = details(report_id)
     target = report and STATUS[report["status"]][2] and await channel(bot, PUBLIC_CHANNEL)
     if not target:
         return
     label, colour, outcome = STATUS[report["status"]]
     embed = discord.Embed(title=f"Report {report_id}: {label}", colour=colour,
-                          description=outcome.format(kind=report["kind"]))
+                          url=dashboard(f"report/{report_id}"), description=outcome.format(kind=report["kind"]))
     if report["note"]:
         note = re.sub(r"<[@#][!&]?\d+>|\d{15,20}", "[hidden]", report["note"])
         embed.add_field(name="Reason", value=clean(note), inline=False)
     embed.add_field(name="Type", value=f"{report['kind'].title()} report")
-    embed.add_field(name="Decided", value=f"<t:{int(time.time())}:D>")
+    when = "Review started" if report["status"] == "review" else "Decided"
+    embed.add_field(name=when, value=f"<t:{int(time.time())}:D>")
     embed.set_footer(text="Names and IDs are kept private.")
     try:
         await target.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
