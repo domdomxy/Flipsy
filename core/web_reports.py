@@ -15,6 +15,9 @@ def run(query, *values):
             db.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, kind TEXT, target TEXT, "
                        "target_name TEXT, server TEXT, reason TEXT, reporter TEXT, reporter_name TEXT, "
                        "status TEXT DEFAULT 'open', created INTEGER)")
+            # the owner's reason was added later, so older databases need the column
+            if "note" not in [column[1] for column in db.execute("PRAGMA table_info(reports)")]:
+                db.execute("ALTER TABLE reports ADD COLUMN note TEXT DEFAULT ''")
             return db.execute(query, values).fetchall()
 
 
@@ -46,7 +49,7 @@ async def submit(bot, data):
 
 
 def listing():
-    keys = ("id", "kind", "target", "targetName", "server", "reason", "reporter", "reporterName", "status", "created")
+    keys = ("id", "kind", "target", "targetName", "server", "reason", "reporter", "reporterName", "status", "created", "note")
     return [dict(zip(keys, row)) for row in run("SELECT * FROM reports ORDER BY created DESC LIMIT 300")]
 
 
@@ -59,15 +62,18 @@ async def handle(bot, user_id, data):
     if not found or action not in ("dismiss", "blacklist", "reporter"):
         return "That report or action doesn't exist."
     kind, target, reporter = found[0]
+    note = str(data.get("note", "")).strip()[:500]
+    if len(note) < 3:
+        return "Give a reason for your decision."
     message, status = "Report dismissed.", "dismissed"
     if action != "dismiss":
         if action == "reporter":
             kind, target = "user", reporter
-        reason = f"{'Abusing reports' if action == 'reporter' else 'Reported'} ({data['id']})"
+        reason = f"{note[:200]} ({data['id']})"
         message = await web_owner.change_blacklist(
             bot, user_id, {"kind": kind, "target": target, "do": "add", "reason": reason})
         if int(target) not in bot.blacklist.entries:
             return message
         status = "actioned" if action == "blacklist" else "dismissed"
-    run("UPDATE reports SET status = ? WHERE id = ?", status, data["id"])
+    run("UPDATE reports SET status = ?, note = ? WHERE id = ?", status, note, data["id"])
     return message
