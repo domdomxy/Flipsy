@@ -59,8 +59,10 @@ async def handle(bot, user_id, data):
         return None
     found = run("SELECT kind, target, reporter FROM reports WHERE id = ?", data.get("id"))
     action = data.get("do")
-    if not found or action not in ("dismiss", "blacklist", "reporter"):
-        return "That report or action doesn't exist."
+    if not found:
+        return f"Report {data.get('id')} isn't in the bot's database."
+    if action not in ("dismiss", "blacklist", "reporter"):
+        return "The chosen action didn't reach Flipsy. Refresh the page and try again."
     kind, target, reporter = found[0]
     note = str(data.get("note", "")).strip()[:500]
     if len(note) < 3:
