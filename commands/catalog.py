@@ -4,7 +4,7 @@ The same description is shown by slash commands, prefix commands and help.
 """
 
 # Categories, in the order the help menu shows them.
-CATEGORIES = ("moderation", "utility", "fun", "economy", "levels", "music", "voice", "tickets", "general")
+CATEGORIES = ("moderation", "utility", "fun", "economy", "levels", "music", "voice", "tickets", "welcome", "general")
 
 
 def _entry(category, description, usage="", permissions="Everyone", examples=(), aliases=()):
@@ -382,6 +382,15 @@ COMMANDS = {
         usage="<@member>", permissions="Ticket staff", examples=["{prefix}ticket add @member"]),
     "ticket remove": _entry("tickets", "Take an added member out of this ticket.",
         usage="<@member>", permissions="Ticket staff", examples=["{prefix}ticket remove @member"]),
+    # Welcome
+    "greeting": _entry("welcome", "Show the welcome, farewell and welcome DM messages.",
+        permissions="Manage Server", examples=["{prefix}greeting"]),
+    "greeting welcome": _entry("welcome", "Preview the welcome message. Turning this off stops it.",
+        permissions="Manage Server", examples=["{prefix}greeting welcome"]),
+    "greeting farewell": _entry("welcome", "Preview the farewell message. Turning this off stops it.",
+        permissions="Manage Server", examples=["{prefix}greeting farewell"]),
+    "greeting dm": _entry("welcome", "Preview the welcome DM. Turning this off stops it.",
+        permissions="Manage Server", examples=["{prefix}greeting dm"]),
     # General
     "help": _entry("general", "Browse commands by category or look up a single command.",
                    "[category|command]",

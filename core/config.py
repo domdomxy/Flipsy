@@ -14,6 +14,7 @@ SUPPORT_INVITE = "https://discord.gg/S5FfT9NPe5"  # shown in info and blacklist 
 TAGS_DATABASE = ROOT / "tags.db"
 GIVEAWAYS_DATABASE = ROOT / "giveaways.db"
 NOODLECORE_URL = "https://noodlecore.net/"
+GREETINGS_DATABASE = ROOT / "greetings.db"
 ECONOMY_DATABASE = ROOT / "economy.db"
 REMINDERS_DATABASE = ROOT / "reminders.db"
 COIN = "<:coin:1586467132043034774>"  # the face of the noodle coin
@@ -47,6 +48,7 @@ EXTENSIONS = (
     "commands.music.music",
     "commands.tickets.tickets",
     "commands.utility.blacklist",
+    "commands.welcome.greetings",
     "commands.utility.giveaway",
     "commands.utility.polls",
     "commands.utility.prefix",

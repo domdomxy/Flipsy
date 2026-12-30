@@ -28,7 +28,7 @@ def _format_cooldown(cooldown):
 ABOUT = {
     "moderation": "Keep the server in order", "utility": "Handy tools", "fun": "Games and reactions",
     "economy": "Noodles, cooking and games", "levels": "XP and ranks", "music": "Play songs",
-    "voice": "Voice rooms and speech", "tickets": "Private support", "general": "Info about the bot and server",
+    "voice": "Voice rooms and speech", "tickets": "Private support", "welcome": "Join and leave messages", "general": "Info about the bot and server",
 }
 
 

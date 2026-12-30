@@ -6,6 +6,7 @@ WEBSITE = "https://flipsy-website.vercel.app"
 # command or group -> (dashboard page, subcommands that change something; None means any)
 PAGES = {
     "prefix": ("{id}", None),
+    "greeting": ("{id}/welcome/join", None),
     "command": ("{id}/commands", {"enable", "disable", "reset"}),
     "ticket": ("{id}/tickets/panels", {"setup", "panel"}),
     "tag": ("{id}/tags", {"create", "embed", "edit", "set", "delete"}),

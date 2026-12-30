@@ -14,6 +14,7 @@ from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
+from commands.welcome.store import KINDS, GreetingStore
 from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ class WebSync:
     def __init__(self, bot):
         self.bot = bot
         self.tags = TagStore()
+        self.greetings = GreetingStore()
         self.fast_until = 0  # check often while someone is trying looks on the website
         self.sent = {}  # key -> last value written, so unchanged data costs nothing
 
@@ -112,6 +114,7 @@ class WebSync:
         rules = toggles.store.rules(guild.id) if toggles else {}
         return {
             "moderation": web_moderation.state(self.bot, guild),
+            "greetings": self.greetings.all(guild.id),
             "rules": {key: on for (scope, key), on in rules.items() if scope == SERVER},
             "channelRules": {str(channel): {key: on for (scope, key), on in rules.items() if scope == channel}
                              for channel in {scope for scope, _ in rules if scope != SERVER}},
@@ -243,12 +246,43 @@ class WebSync:
         else:
             store.save_panel_location(guild.id, channel and channel.id, message and message.id, slot)
 
+    def change_greeting(self, guild, action, text):
+        kind = text.get("kind")
+        if kind not in KINDS:
+            return "Unknown message type."
+        if action == "greeting_delete":
+            self.greetings.delete(guild.id, kind)
+            return None
+        mode, content = text.get("mode"), text.get("content", "")
+        data = {"mode": "embed" if mode == "embed" else "text", "content": content}
+        if kind != "dm":
+            channel = guild.get_channel(int(text.get("channel") or 0))
+            if channel is None:
+                return "Choose a channel first."
+            allowed = channel.permissions_for(guild.me)
+            if not (allowed.view_channel and allowed.send_messages and allowed.embed_links):
+                return f"Flipsy needs to view, send and embed links in #{channel.name}."
+            data["channel"] = str(channel.id)
+        if mode == "embed":
+            title, options, problem = read_embed(text)
+            if problem:
+                return problem
+            if len(content) > 2000 or not (title or content or options.get("fields") or options.get("image")):
+                return "Write a title, a message up to 2000 characters, a field or an image."
+            data.update(title=title, options=options)
+        elif not 0 < len(content) <= 2000:
+            return "Write a message of 1 to 2000 characters."
+        self.greetings.save(guild.id, kind, data)
+        return None
+
     async def change(self, guild, kind, data):
         """Make one change. Returns a message if it was refused."""
         text = {key: str(value).replace("\r\n", "\n").strip() for key, value in data.items()}
         store = self.tickets.store
         if kind in ("modlog_save", "antispam_save", "antiraid_save"):
             return web_moderation.save(self.bot, guild, kind, text)
+        elif kind in ("greeting_save", "greeting_delete"):
+            return self.change_greeting(guild, kind, text)
         elif kind == "category_toggle":
             toggles, category = self.bot.get_cog("Toggles"), text["category"]
             if toggles is None or category not in CATEGORIES:

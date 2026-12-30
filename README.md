@@ -237,6 +237,10 @@ Staff (**Manage Server**, **Manage Messages** or **Timeout Members**) can switch
 
 Channel rules beat server rules, and threads follow their parent channel. `help`, `command`, `prefix`, `blacklist` and `servers` can't be turned off. Buttons already posted (ticket panels, menus) keep working.
 
+## Welcome, farewell and welcome DM
+
+Build the three messages on the website (**Welcome** in the server sidebar), as plain text or an embed. `!greeting` previews them all. `!command disable welcome` (or `greeting welcome`, `greeting farewell`, `greeting dm`) stops them.
+
 ## Log channels
 
 Administrators can send the moderation log to up to 5 channels with `!modlog add` and `!modlog remove`. Use `!modlog remove` to drop one.
