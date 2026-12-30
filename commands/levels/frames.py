@@ -58,6 +58,17 @@ class Painter:
                 color = tuple(round(a[c] + (b[c] - a[c]) * t) for c in range(3))
                 draw.arc(box, start + i * 2, start + i * 2 + 3, fill=color, width=round(width * self.r))
         self.paint(shapes, glow)
+        if width >= 0.08:  # thick rings get a dark rim and a glint, so they read on any background
+            self.paint(lambda draw: self.bevel(draw, radius, width))
+
+    def bevel(self, draw, radius, width):
+        for edge in (radius - width / 2, radius + width / 2):
+            box = (*self.point(-edge, -edge), *self.point(edge, edge))
+            draw.ellipse(box, outline=(20, 16, 30, 190), width=max(1, round(0.018 * self.r)))
+        shine = radius + width / 5
+        box = (*self.point(-shine, -shine), *self.point(shine, shine))
+        for first, last in ((195, 255), (265, 275)):
+            draw.arc(box, first, last, fill=(255, 255, 255, 220), width=max(1, round(width * 0.22 * self.r)))
 
     def sparkle(self, draw, x, y, size, fill=(255, 255, 255)):
         self.polygon(draw, [(x + size * math.cos(math.radians(a)) * (1 if a % 90 == 0 else 0.28),
@@ -173,8 +184,38 @@ def halo(p):
     p.paint(shapes, glow=0.09)
 
 
+def frost(p):
+    p.ring(((120, 200, 255), (232, 248, 255), (150, 180, 255)), 1.05, 0.11, glow=0.1)
+
+    def crystals(draw):
+        for angle, size in ((-45, 0.24), (-70, 0.11), (135, 0.2), (112, 0.1), (195, 0.09)):
+            x, y = p.at(angle, 1.1)
+            for arm in range(0, 360, 60):
+                dx, dy = p.at(arm, size)
+                p.line(draw, [(x, y), (x + dx, y + dy)], 0.04, (240, 251, 255))
+            p.circle(draw, x, y, size * 0.25, (170, 220, 255))
+    p.paint(crystals, glow=0.05)
+
+
+def laurel(p):
+    """A victor's wreath: two branches that meet at the bottom."""
+    p.ring(GOLD, 1.01, 0.06)
+
+    def leaves(draw):
+        for side in (-1, 1):
+            for step in range(8):
+                angle = 90 + side * (12 + step * 18)
+                for radius, lean in ((1.19, 16), (1.04, -6)):
+                    tip = angle + side * 17
+                    p.polygon(draw, [p.at(angle, 1.08), p.at(angle + side * (4 + lean / 4), radius + 0.07),
+                                     p.at(tip, radius), p.at(angle + side * 11, radius - 0.07)],
+                              GOLD[step % 2])
+        p.circle(draw, 0, 1.1, 0.09, (232, 62, 90))
+    p.paint(leaves, glow=0.03)
+
+
 DESIGNS = {design.__name__: design for design in
-           (gold_ring, neon_ring, flame, rainbow, starlight, crown, noodle, narutomaki, cat_ears, sakura, halo)}
+           (gold_ring, neon_ring, flame, rainbow, starlight, crown, noodle, narutomaki, cat_ears, sakura, halo, frost, laurel)}
 
 
 def decoration(key, size):

@@ -66,6 +66,8 @@ FRAMES = {
     "cat_ears": ("Cat Ears", "Soft ears on top of your icon", 4000),
     "sakura": ("Sakura", "A ring of cherry blossoms", 4500),
     "halo": ("Halo", "A golden halo and a soft white glow", 5000),
+    "frost": ("Frostbite", "An icy ring with snow crystals", 3500),
+    "laurel": ("Laurel Wreath", "A golden victor's wreath", 6500),
 }
 
 # shop category: (catalog, wallet field of owned keys, wallet field of the equipped key, free key)

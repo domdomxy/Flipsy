@@ -32,6 +32,7 @@ LOOKS = {
     "none": "\u26AA", "gold_ring": "\U0001F48D", "neon_ring": "\U0001F4A0", "flame": "\U0001F525",
     "crown": "\U0001F451", "starlight": "\u2728", "rainbow": "\U0001F308", "noodle": "\U0001F962",
     "narutomaki": "\U0001F365", "cat_ears": "\U0001F431", "sakura": "\U0001F338", "halo": "\U0001F607",
+    "frost": "\u2744\uFE0F", "laurel": "\U0001F33F",
 }
 
 

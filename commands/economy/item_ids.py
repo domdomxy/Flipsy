@@ -15,7 +15,7 @@ IDS = {
         "earthrise", "pillars", "wanderer", "sunrise", "cypresses", "deepfield"), 1)},
     **{f"f{n}": ("frames", key) for n, key in enumerate((
         "none", "gold_ring", "neon_ring", "flame", "crown", "starlight", "rainbow", "noodle",
-        "narutomaki", "cat_ears", "sakura", "halo"), 1)},
+        "narutomaki", "cat_ears", "sakura", "halo", "frost", "laurel"), 1)},
 }
 CODES = {item: code for code, item in IDS.items()}
 
