@@ -1,12 +1,15 @@
 """Backgrounds and frames on the website: what is for sale, who owns what, and buying."""
 import base64
+import time
 from functools import lru_cache
 from io import BytesIO
 
 from commands.economy import cosmetics, kitchen, pictures
+from commands.economy.rules import RULES_VERSION
 from commands.economy.store import EconomyError, Wallets
 from commands.levels import frames
 from commands.levels.progression import calculate_level, progress_for
+from core.gates import SERVER, command_keys, is_enabled
 
 
 @lru_cache(maxsize=1)
@@ -59,6 +62,28 @@ def owners(guild, levels=None):
             kind: {"owned": wallet.get(owned, [free]), "active": wallet.get(active, free)}
             for kind, (_, owned, active, free) in cosmetics.KINDS.items()}}
     return result
+
+
+def claim_daily(bot, guild, user_id, now=None):
+    """The daily bowl from the website, refused for the same reasons as the command."""
+    member = guild.get_member(user_id)
+    if member is None or bot.blacklist.blocks(member, guild):
+        return "That can't be done."
+    toggles = bot.get_cog("Toggles")
+    if toggles and not is_enabled(toggles.store.rules(guild.id), command_keys("daily", "economy"), [SERVER]):
+        return "The daily command is turned off in this server, so it can't be claimed."
+    wallets, now = Wallets(), now or time.time()
+    if not wallets.has_agreed(guild.id, user_id, RULES_VERSION):
+        return "Run the daily command in Discord and agree to the economy rules first."
+    try:
+        reward, streak, _ = wallets.daily(guild.id, user_id, now)
+    except EconomyError as error:
+        minutes = max(1, int((error.until - now) // 60) + 1)
+        return f"You already claimed it. Come back in {minutes // 60}h {minutes % 60}m."
+    tasks = bot.get_cog("Tasks")
+    if tasks:
+        tasks.record(user_id, "daily")
+    return f"You claimed {reward:,} coins. Streak: {streak}."
 
 
 def choose(guild, user_id, kind, key):

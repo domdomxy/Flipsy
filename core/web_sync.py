@@ -184,6 +184,12 @@ class WebSync:
             image = await web_preview.render(self.bot, guild, int(data["by"]), data)
             await self.bot.prefixes._remote("SET", f"preview:{data['by']}:{data['id']}", image, "EX", 60)
             return
+        if action["type"] == "daily":
+            by = int(action["data"]["by"])
+            message = web_cosmetics.claim_daily(self.bot, guild, by)
+            await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
+            await self.bot.prefixes._remote("SET", f"notice:{guild.id}:{by}", message, "EX", 60)
+            return
         if action["type"] == "cosmetic":  # a member's own change, so the reply goes only to them
             data = action["data"]
             message = web_cosmetics.choose(guild, int(data["by"]), data["kind"], data["key"])
