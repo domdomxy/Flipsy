@@ -15,7 +15,7 @@ from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
 from commands.welcome.store import KINDS, GreetingStore
-from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports
+from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports, web_status
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ class WebSync:
         self.greetings = GreetingStore()
         self.fast_until = 0  # check often while someone is trying looks on the website
         self.sent = {}  # key -> last value written, so unchanged data costs nothing
+        self.status = web_status.Status()
 
     @property
     def tickets(self):
@@ -76,6 +77,8 @@ class WebSync:
                     await self.apply(json.loads(raw))
                 if time.monotonic() >= next_publish:
                     next_publish = time.monotonic() + seconds
+                    if self.status.due():  # first, so a failure further down doesn't read as offline
+                        await self.publish("status", self.status.read(self.bot))
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("owners", await web_owner.owner_ids(self.bot))
                     await self.publish("report_mods", web_reports.moderators(self.bot))

@@ -1,5 +1,11 @@
 # Flipsy Discord Bot
 
+A Discord bot for moderation, levels, music, games, tickets and more, based on Flipsy from the [NoodleCore](https://noodlecore.net/) show.
+
+- Website and dashboard: https://flipsy-website.vercel.app ([source](https://github.com/domdomxy/Flipsy-website))
+- Support server: https://discord.gg/S5FfT9NPe5
+- NoodleCore community: https://discord.gg/MwnzSq3a
+
 ## Setup
 
 1. Keep your existing `.env` file in the project root.
@@ -12,6 +18,35 @@
    `python bot.py`
 
 Do not share your `.env` file or publish your Discord token.
+
+The bot also needs the **Server Members** and **Message Content** intents, switched on in the Discord developer portal.
+
+## Website
+
+The website and the bot talk through an Upstash Redis database. To use it, add these to `.env`, with the same values the website uses:
+
+```
+UPSTASH_REDIS_REST_URL=...
+UPSTASH_REDIS_REST_TOKEN=...
+```
+
+Changes made on the website are applied by the bot, so it has to be running. It also sends a status report every 30 seconds, which the website's status page reads. Restart the bot after updating it.
+
+## Reports and moderators
+
+`/report` or the website sends a report about a user or server, with up to 5 screenshots. A report is **open**, then optionally **in review**, then **actioned** or **dismissed**. The reporter can cancel it while it is open, and gets a DM when it goes into review or is decided.
+
+Reports are logged in a private `#reports` channel in the support server, showing who started the review or decided. Screenshots stay on the website.
+
+The bot owner and everyone with the moderator role (`MOD_ROLE` in `core/web_reports.py`) can handle reports. Moderators cannot handle a report they sent or are named in, and only the owner can blacklist a moderator. Give the role access to `#reports`.
+
+## Slowmode
+
+- `!cooldown set #general 30s` - set a channel's slowmode.
+- `!cooldown bypass #general @VIP` - let a role skip it.
+- `!cooldown reset #general` - turn it off. Add a role to remove only that role's bypass.
+
+The bypass uses Discord's **Bypass Slowmode** permission. Flipsy needs that permission and **Manage Roles** to grant it; the invite link does not include Bypass Slowmode, so give it to Flipsy's role yourself.
 
 ## Music
 

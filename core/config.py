@@ -14,6 +14,7 @@ SUPPORT_INVITE = "https://discord.gg/S5FfT9NPe5"  # shown in info and blacklist 
 TAGS_DATABASE = ROOT / "tags.db"
 GIVEAWAYS_DATABASE = ROOT / "giveaways.db"
 NOODLECORE_URL = "https://noodlecore.net/"
+NOODLECORE_INVITE = "https://discord.gg/MwnzSq3a"  # the show's community server, linked from noodlecore.net
 GREETINGS_DATABASE = ROOT / "greetings.db"
 ECONOMY_DATABASE = ROOT / "economy.db"
 REMINDERS_DATABASE = ROOT / "reminders.db"
