@@ -35,10 +35,26 @@ def may_use(member, options):
 
 
 def is_embed(title, options):
-    return bool(title or set(options) - {"staff"})
+    return bool(title or set(options) - {"staff", "buttons"})
 
 
-def tag_message(title, content, options, guild=None, member=None, channel=None, args="", actions=None):
+def link_view(buttons):
+    """Link buttons shown under a message."""
+    view = discord.ui.View(timeout=None)
+    for button in buttons[:5]:
+        view.add_item(discord.ui.Button(label=button["label"], url=button["url"]))
+    return view
+
+
+def tag_message(title, content, options, *args, **kwargs):
+    """Keyword arguments that send a tag, with its link buttons."""
+    message = tag_body(title, content, options, *args, **kwargs)
+    if options.get("buttons"):
+        message["view"] = link_view(options["buttons"])
+    return message
+
+
+def tag_body(title, content, options, guild=None, member=None, channel=None, args="", actions=None):
     """Keyword arguments that send a tag. Pass a dict as actions to allow embed, react and delete blocks."""
     found = words(guild, member, channel)
     found["args"] = args

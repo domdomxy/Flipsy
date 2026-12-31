@@ -55,7 +55,11 @@ async def post_log(bot, guild, kind, title, *, skip_channel_id=None, extra_embed
         message["allowed_mentions"] = discord.AllowedMentions(
             everyone=False, roles=False, users=[discord.Object(target.id)])
     for channel_id, shows in cog.store.log_targets(guild.id).items():
-        if shows not in ((group,) if public_only else ("all", group)):
+        off = cog.store.channel_off(guild.id, channel_id)
+        if shows not in ("all", group) or kind in off:
+            continue
+        # public_only: skip channels that already got the fuller anti-spam entry
+        if public_only and shows == "all" and "antispam" not in off:
             continue
         channel = guild.get_channel(channel_id)
         if channel is None or channel_id == skip_channel_id:

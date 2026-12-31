@@ -52,6 +52,16 @@ def read_embed(text):
     return title, options, problem
 
 
+def read_buttons(text):
+    """(buttons, problem) from the website's link button rows."""
+    buttons = [{"label": str(b.get("label", "")).strip(), "url": str(b.get("url", "")).strip()}
+               for b in json.loads(text.get("buttons") or "[]")]
+    buttons = [b for b in buttons if b["label"] or b["url"]]
+    good = len(buttons) <= 5 and all(0 < len(b["label"]) <= 80 and len(b["url"]) <= 512
+                                     and b["url"].startswith("https://") for b in buttons)
+    return buttons, None if good else "Use up to 5 buttons, each with a label and a https:// link."
+
+
 def ticket_look(options):
     """The ticket code spells the footer icon footer_icon."""
     if "footericon" in options:
@@ -107,7 +117,8 @@ class WebSync:
                 await self.apply(json.loads(raw))
             except Exception:  # a broken change is dropped, or it would block the ones behind it
                 logger.exception("Website change failed")
-            if await self.bot.prefixes._remote("LPOP", "actions") is None:
+            # by value: the website may have replaced or reordered entries meanwhile
+            if await self.bot.prefixes._remote("LREM", "actions", 1, raw) is None:
                 break  # database unreachable: try again on the next round
 
     async def publish(self, key, value):
@@ -335,6 +346,12 @@ class WebSync:
             data.update(title=title, options=options)
         elif not 0 < len(content) <= 2000:
             return "Write a message of 1 to 2000 characters."
+        if kind == "dm":
+            buttons, problem = read_buttons(text)
+            if problem:
+                return problem
+            if buttons:
+                data.setdefault("options", {})["buttons"] = buttons
         self.greetings.save(guild.id, kind, data)
         return None
 
@@ -391,6 +408,11 @@ class WebSync:
                 options.setdefault("color", "5865F2")
             if text.get("access") == "staff":
                 options["staff"] = True
+            buttons, problem = read_buttons(text)
+            if problem:
+                return problem
+            if buttons:
+                options["buttons"] = buttons
             self.tags.save_tag(guild.id, name, title, content, options, by=int(text["by"]) if text.get("by") else None)
         elif kind == "tag_delete":
             self.tags.delete_tag(guild.id, text["name"])

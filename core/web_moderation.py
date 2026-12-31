@@ -1,14 +1,19 @@
 """Moderation settings on the website. Uses each cog's own store so changes apply at once."""
-from commands.moderation.logs import KINDS, MAX_LOG_CHANNELS, usable
+from commands.moderation.logs import KINDS, PUBLIC_KINDS, MAX_LOG_CHANNELS, usable
 
 
 def state(bot, guild):
     logs, spam, raid = (bot.get_cog(name) for name in ("ModLog", "AntiSpam", "Raid"))
     result = {}
     if logs:
-        result["logs"] = {
-            "targets": [{"channel": str(c), "shows": s} for c, s in logs.store.log_targets(guild.id).items()],
-            "kinds": list(KINDS), "off": sorted(logs.store.disabled_logs(guild.id))}
+        off = logs.store.disabled_logs(guild.id)
+        targets = []
+        for channel, shows in logs.store.log_targets(guild.id).items():
+            skipped = off | logs.store.channel_off(guild.id, channel)
+            if shows != "all":
+                skipped |= {kind for kind in KINDS if (kind in PUBLIC_KINDS) != (shows == "public")}
+            targets.append({"channel": str(channel), "off": sorted(skipped)})
+        result["logs"] = {"targets": targets, "kinds": list(KINDS)}
     if spam:
         settings = spam.store.settings(guild.id)
         result["antispam"] = {key: settings[key] for key in ("enabled", "messages", "seconds", "timeout")}
@@ -46,13 +51,22 @@ def save(bot, guild, kind, data):
             if not chosen:
                 continue
             channel = guild.get_channel(int(chosen))
-            shows = data.get(f"shows{slot}")
-            if channel is None or not usable(channel, guild) or shows not in ("all", "public", "private"):
+            if channel is None or not usable(channel, guild):
                 return "Pick text channels where Flipsy can view, send messages and embed links."
-            targets[channel.id] = shows
+            if channel.id in targets:
+                return "Each log channel can only be listed once."
+            targets[channel.id] = [name for name in KINDS if data.get(f"kind{slot}_{name}") == "on"]
+            if not targets[channel.id]:
+                return f"Pick at least one thing to send to #{channel.name}."
         cog.store.clear_log_channels(guild.id)
-        for channel_id, shows in targets.items():
-            cog.store.add_log_channel(guild.id, channel_id, shows)
-        for name in KINDS:
-            cog.store.set_log_enabled(guild.id, name, data.get(f"kind_{name}") == "on")
+        for channel_id, chosen in targets.items():
+            public = [name in PUBLIC_KINDS for name in chosen]
+            cog.store.add_log_channel(guild.id, channel_id,
+                                      "public" if all(public) else "all" if any(public) else "private")
+            for name in KINDS:
+                if name not in chosen:
+                    cog.store.skip_in_channel(guild.id, channel_id, name)
+        if targets:  # the choices are per channel now, so lift any server-wide switch
+            for name in KINDS:
+                cog.store.set_log_enabled(guild.id, name, True)
     return None

@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, guild
 CREATE TABLE IF NOT EXISTS log_channels (guild_id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS log_targets (guild_id INTEGER, channel_id INTEGER, shows TEXT NOT NULL DEFAULT 'all',
     PRIMARY KEY (guild_id, channel_id));
+CREATE TABLE IF NOT EXISTS log_channel_off (guild_id INTEGER, channel_id INTEGER, kind TEXT,
+    PRIMARY KEY (guild_id, channel_id, kind));
 CREATE TABLE IF NOT EXISTS log_disabled (guild_id INTEGER, kind TEXT, PRIMARY KEY (guild_id, kind));
 CREATE TABLE IF NOT EXISTS mutes (guild_id INTEGER, user_id INTEGER, until REAL, PRIMARY KEY (guild_id, user_id));
 CREATE TABLE IF NOT EXISTS temp_bans (guild_id INTEGER, user_id INTEGER, until REAL, reason TEXT,
@@ -71,14 +73,25 @@ class ModStore:
 
     def add_log_channel(self, guild_id, channel_id, shows="all"):
         """Add a channel, or change what an existing one shows."""
+        self._run("DELETE FROM log_channel_off WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)
         self._run("INSERT INTO log_targets VALUES (?, ?, ?) "
                   "ON CONFLICT(guild_id, channel_id) DO UPDATE SET shows = excluded.shows",
                   guild_id, channel_id, shows)
 
+    def channel_off(self, guild_id, channel_id):
+        """The kinds this one channel skips."""
+        return {kind for kind, in self._run(
+            "SELECT kind FROM log_channel_off WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)}
+
+    def skip_in_channel(self, guild_id, channel_id, kind):
+        self._run("INSERT OR IGNORE INTO log_channel_off VALUES (?, ?, ?)", guild_id, channel_id, kind)
+
     def remove_log_channel(self, guild_id, channel_id):
+        self._run("DELETE FROM log_channel_off WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)
         self._run("DELETE FROM log_targets WHERE guild_id = ? AND channel_id = ?", guild_id, channel_id)
 
     def clear_log_channels(self, guild_id):
+        self._run("DELETE FROM log_channel_off WHERE guild_id = ?", guild_id)
         self._run("DELETE FROM log_targets WHERE guild_id = ?", guild_id)
 
     def disabled_logs(self, guild_id):
