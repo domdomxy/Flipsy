@@ -8,7 +8,7 @@ from discord.ext import commands, tasks
 from core.ui import reply
 
 from ..catalog import meta
-from .follows_feed import MAX_FOLLOWS, PLATFORMS, FollowStore, latest, new_session, resolve
+from .follows_feed import EXPECTED, MAX_FOLLOWS, PLATFORMS, explain, FollowStore, latest, new_session, resolve
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +24,13 @@ def announcement(platform, name, post, url):
         "twitch": (0x9146FF, "Live now", f"{who} is streaming on Twitch. Come say hi!"),
         "github": (0x6E7681, "New activity", f"{who} has something new on GitHub."),
         "rss": (0xF26522, "New post", f"{who} published a new article."),
+        "kick": (0x53FC18, "Live now", f"{who} is streaming on Kick. Come say hi!"),
+        "bluesky": (0x1185FE, "New post", f"{who} posted on Bluesky."),
+        "mastodon": (0x6364FF, "New post", f"{who} posted on Mastodon."),
+        "steam": (0x1B2838, "Game news", f"{who} has a new announcement."),
     }[platform]
     # GitHub and YouTube entry text is mostly markup or link lists
-    summary = post.get("summary") if platform in ("youtube", "rss") else ""
+    summary = post.get("summary") if platform in ("youtube", "rss", "bluesky", "mastodon", "steam") else ""
     embed = discord.Embed(title=post["title"][:256], url=url, color=color, timestamp=discord.utils.utcnow(),
                           description=f"{line}\n\n>>> {summary}" if summary else line)
     embed.set_author(name=f"{headline} from {name}"[:256])
@@ -69,10 +73,11 @@ class Follows(commands.Cog):
             async with new_session() as session:
                 account = await resolve(session, platform, text)
                 _, posts = await latest(session, platform, account)
-        except ValueError as error:
-            return str(error)
+        except EXPECTED as error:
+            logger.info("Could not follow %s %r: %s", platform, text, error)
+            return explain(error, platform, text)
         except Exception:
-            logger.info("Could not follow %s %r", platform, text, exc_info=True)
+            logger.warning("Could not follow %s %r", platform, text, exc_info=True)
             return "That account can't be read. Check the name and try again."
         # posts that already exist are not announced
         self.store.add(guild.id, platform, account, channel.id, role.id if role else 0, [p["id"] for p in posts])
@@ -87,6 +92,8 @@ class Follows(commands.Cog):
             for follow in self.store.all():
                 try:
                     await self.announce(session, follow)
+                except EXPECTED as error:  # deleted account or site down: one line is enough
+                    logger.warning("Follow %s (%s %s) skipped: %s", follow["id"], follow["platform"], follow["account"], error)
                 except Exception:  # one broken account must not stop the others
                     logger.warning("Follow %s failed", follow["id"], exc_info=True)
 
@@ -105,7 +112,7 @@ class Follows(commands.Cog):
             view = discord.utils.MISSING
             if url and len(url) <= 512:
                 view = discord.ui.View(timeout=None)
-                label = {"youtube": "Watch", "twitch": "Watch live"}.get(follow["platform"], "Open post")
+                label = {"youtube": "Watch", "twitch": "Watch live", "kick": "Watch live"}.get(follow["platform"], "Open post")
                 view.add_item(discord.ui.Button(label=label, url=url))
             await channel.send(content=role.mention if role else None, embed=embed, view=view,
                                allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False))

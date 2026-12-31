@@ -15,7 +15,8 @@ import aiohttp
 
 from core.config import TAGS_DATABASE
 
-PLATFORMS = {"youtube": "YouTube", "twitch": "Twitch", "github": "GitHub", "rss": "RSS feed"}
+PLATFORMS = {"youtube": "YouTube", "twitch": "Twitch", "github": "GitHub", "rss": "RSS feed",
+             "kick": "Kick", "bluesky": "Bluesky", "mastodon": "Mastodon", "steam": "Steam news"}
 MAX_FOLLOWS = 15
 
 
@@ -112,6 +113,10 @@ async def twitch(session, login):
         response.raise_for_status()
         token = (await response.json())["access_token"]
     headers = {"Client-Id": client, "Authorization": f"Bearer {token}"}
+    async with session.get("https://api.twitch.tv/helix/users", params={"login": login}, headers=headers) as response:
+        response.raise_for_status()
+        if not (await response.json())["data"]:
+            raise ValueError("That Twitch channel was not found. Check the spelling.")
     async with session.get("https://api.twitch.tv/helix/streams", params={"user_login": login}, headers=headers) as response:
         response.raise_for_status()
         live = (await response.json())["data"]
@@ -120,33 +125,100 @@ async def twitch(session, login):
                     "image": s.get("thumbnail_url", "").replace("{width}", "640").replace("{height}", "360")} for s in live]
 
 
+async def kick(session, slug):
+    client, secret = os.getenv("KICK_CLIENT_ID"), os.getenv("KICK_CLIENT_SECRET")
+    if not client or not secret:
+        raise ValueError("Kick needs KICK_CLIENT_ID and KICK_CLIENT_SECRET in the bot's .env file.")
+    async with session.post("https://id.kick.com/oauth/token", data={
+            "client_id": client, "client_secret": secret, "grant_type": "client_credentials"}) as response:
+        response.raise_for_status()
+        token = (await response.json())["access_token"]
+    async with session.get("https://api.kick.com/public/v1/channels", params={"slug": slug},
+                           headers={"Authorization": f"Bearer {token}"}) as response:
+        response.raise_for_status()
+        found = (await response.json()).get("data") or []
+    if not found:
+        raise ValueError("That Kick channel was not found. Check the spelling.")
+    channel = found[0]
+    stream = channel.get("stream") or {}
+    if not stream.get("is_live"):
+        return slug, []
+    return slug, [{"id": stream.get("start_time") or "live", "title": channel.get("stream_title") or "Live now",
+                   "url": f"https://kick.com/{slug}", "game": (channel.get("category") or {}).get("name"),
+                   "viewers": stream.get("viewer_count"), "image": stream.get("thumbnail")}]
+
+
 async def resolve(session, platform, text):
     """Turn what someone typed into the account to store, or raise ValueError."""
     text = text.strip().rstrip("/")
     if platform == "rss":
         return text
+    if platform == "steam":
+        found = re.search(r"(?:app/|^)(\d{1,10})(?:/|$)", text)
+        if not found:
+            raise ValueError("That's not a Steam app ID or store link.")
+        return found[1]
+    if platform == "mastodon":
+        found = (re.fullmatch(r"(?:https://)?([\w.-]+\.\w+)/@(\w+)", text)
+                 or re.fullmatch(r"@?(\w+)@([\w.-]+\.\w+)", text))
+        if not found:
+            raise ValueError("That's not a Mastodon address. Use @name@server or the profile link.")
+        server, user = (found[1], found[2]) if "/@" in text else (found[2], found[1])
+        return f"{server.lower()}/@{user}"
     name = text.split("?")[0].split("/")[-1].lstrip("@")
+    if platform == "bluesky":
+        name = name if "." in name or name.startswith("did:") else f"{name}.bsky.social"
+        if not re.fullmatch(r"[\w.:-]{3,253}", name):
+            raise ValueError("That's not a Bluesky handle.")
+        return name.lower()
     if platform == "youtube":
         if re.fullmatch(r"UC[\w-]{22}", name):
             return name
         if not re.fullmatch(r"[\w.-]{3,30}", name):
-            raise ValueError("Enter a YouTube handle such as @name, or a channel ID.")
+            raise ValueError("That's not a YouTube handle. Use @name, a channel ID or the channel link.")
         page = await fetch(session, f"https://www.youtube.com/@{name}")
         found = re.search(r'channel_id=(UC[\w-]{22})|"externalId":"(UC[\w-]{22})"', page)
         if not found:
             raise ValueError("That YouTube channel wasn't found.")
         return found[1] or found[2]
     if not re.fullmatch(r"[\w-]{2,39}", name):
-        raise ValueError(f"Enter a {PLATFORMS[platform]} username.")
+        raise ValueError(f"That's not a {PLATFORMS[platform]} username.")
     return name.lower()
 
 
 async def latest(session, platform, account):
     if platform == "twitch":
         return await twitch(session, account)
+    if platform == "kick":
+        return await kick(session, account)
     url = {"youtube": f"https://www.youtube.com/feeds/videos.xml?channel_id={account}",
-           "github": f"https://github.com/{account}.atom"}.get(platform, account)
-    return parse_feed(await fetch(session, url))
+           "github": f"https://github.com/{account}.atom",
+           "bluesky": f"https://bsky.app/profile/{account}/rss",
+           "mastodon": f"https://{account}.rss",
+           "steam": f"https://store.steampowered.com/feeds/news/app/{account}/"}.get(platform, account)
+    name, posts = parse_feed(await fetch(session, url))
+    if platform == "steam" and not posts:
+        raise ValueError("No news was found there, so that app ID is not usable. Check it.")
+    return name, posts
+
+
+# Problems with the account or the site, not with the bot
+EXPECTED = (ValueError, aiohttp.ClientError, asyncio.TimeoutError, OSError, ET.ParseError)
+
+
+def explain(error, platform, text):
+    """What to tell the person when an account can't be read."""
+    what = f"{PLATFORMS[platform]} account “{text.strip()[:80]}”"
+    if isinstance(error, ET.ParseError):
+        return "That address isn't a readable feed. Check the link."
+    if isinstance(error, ValueError):
+        return str(error)
+    status = getattr(error, "status", None)
+    if status in (400, 404, 410):
+        return f"The {what} was not found. Check the spelling or paste the profile link."
+    if status == 429:
+        return f"{PLATFORMS[platform]} is not accepting requests right now. Try again in a few minutes."
+    return f"The {what} can't be reached right now. Try again later."
 
 
 def new_session():
