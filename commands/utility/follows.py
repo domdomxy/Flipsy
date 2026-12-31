@@ -13,6 +13,35 @@ from .follows_feed import MAX_FOLLOWS, PLATFORMS, FollowStore, latest, new_sessi
 logger = logging.getLogger(__name__)
 
 
+def announcement(platform, name, post, url):
+    """The embed that announces one new post."""
+    name = post.get("name") or name
+    if platform == "youtube":
+        name = name[:100]
+    who = f"**{discord.utils.escape_markdown(name[:100])}**"
+    color, headline, line = {
+        "youtube": (0xFF0033, "New video", f"{who} just uploaded a video on YouTube."),
+        "twitch": (0x9146FF, "Live now", f"{who} is streaming on Twitch. Come say hi!"),
+        "github": (0x6E7681, "New activity", f"{who} has something new on GitHub."),
+        "rss": (0xF26522, "New post", f"{who} published a new article."),
+    }[platform]
+    # GitHub and YouTube entry text is mostly markup or link lists
+    summary = post.get("summary") if platform in ("youtube", "rss") else ""
+    embed = discord.Embed(title=post["title"][:256], url=url, color=color, timestamp=discord.utils.utcnow(),
+                          description=f"{line}\n\n>>> {summary}" if summary else line)
+    embed.set_author(name=f"{headline} from {name}"[:256])
+    embed.set_footer(text=f"{PLATFORMS[platform]} update")
+    if post.get("game"):
+        embed.add_field(name="Playing", value=post["game"][:1024])
+    if post.get("viewers") is not None:
+        embed.add_field(name="Watching", value=f"{post['viewers']:,}")
+    if platform == "youtube":
+        embed.set_image(url=f"https://i.ytimg.com/vi/{post['id'].rsplit(':', 1)[-1]}/hqdefault.jpg")
+    elif post.get("image"):
+        embed.set_image(url=post["image"])
+    return embed
+
+
 class Follows(commands.Cog):
     def __init__(self, bot):
         self.bot, self.store = bot, FollowStore()
@@ -70,16 +99,9 @@ class Follows(commands.Cog):
         if follow["platform"] == "github":  # its feed title doesn't name the account
             name = follow["account"]
         role = channel.guild.get_role(follow["role_id"])
-        verb = "is live" if follow["platform"] == "twitch" else "posted something new"
         for post in [p for p in posts if p["id"] not in seen][-3:]:
             url = post["url"] if post["url"].startswith("http") else None
-            color = {"youtube": 0xFF0033, "twitch": 0x9146FF, "github": 0x6E7681, "rss": 0xF26522}[follow["platform"]]
-            embed = discord.Embed(title=post["title"][:256], url=url, color=color, timestamp=discord.utils.utcnow())
-            embed.set_author(name=f"{name or PLATFORMS[follow['platform']]} {verb}"[:256])
-            embed.set_footer(text=PLATFORMS[follow["platform"]])
-            if follow["platform"] == "youtube":
-                video = post["id"].rsplit(":", 1)[-1]
-                embed.set_image(url=f"https://i.ytimg.com/vi/{video}/hqdefault.jpg")
+            embed = announcement(follow["platform"], name or PLATFORMS[follow["platform"]], post, url)
             view = discord.utils.MISSING
             if url and len(url) <= 512:
                 view = discord.ui.View(timeout=None)

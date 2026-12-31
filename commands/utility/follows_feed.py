@@ -1,5 +1,6 @@
 """Followed accounts: where they are stored and how their new posts are read."""
 import asyncio
+import html
 import ipaddress
 import json
 import os
@@ -71,6 +72,12 @@ async def fetch(session, url, **options):
     raise ValueError("Too many redirects.")
 
 
+def excerpt(text, limit=240):
+    """Plain, short preview of a feed entry's own text."""
+    text = " ".join(html.unescape(re.sub(r"<[^>]*>", " ", text or "")).split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
 def parse_feed(text):
     """(feed name, posts oldest first) from RSS or Atom."""
     if "<!DOCTYPE" in text[:2000] or "<!ENTITY" in text:
@@ -89,7 +96,10 @@ def parse_feed(text):
         url = "" if link is None else (link.get("href") or link.text or "").strip()
         key = entry.findtext("guid") or entry.findtext("id") or url
         if key:
-            posts.append({"id": key, "title": (entry.findtext("title") or "New post").strip(), "url": url})
+            text = next((node.text for node in entry.iter()
+                         if node.tag in ("description", "summary", "content") and (node.text or "").strip()), "")
+            posts.append({"id": key, "title": (entry.findtext("title") or "New post").strip(), "url": url,
+                          "summary": excerpt(text)})
     return (feed.findtext("title") or "").strip(), posts[::-1]
 
 
@@ -105,7 +115,9 @@ async def twitch(session, login):
     async with session.get("https://api.twitch.tv/helix/streams", params={"user_login": login}, headers=headers) as response:
         response.raise_for_status()
         live = (await response.json())["data"]
-    return login, [{"id": s["id"], "title": s["title"] or "Live now", "url": f"https://twitch.tv/{login}"} for s in live]
+    return login, [{"id": s["id"], "title": s["title"] or "Live now", "url": f"https://twitch.tv/{login}",
+                    "name": s.get("user_name"), "game": s.get("game_name"), "viewers": s.get("viewer_count"),
+                    "image": s.get("thumbnail_url", "").replace("{width}", "640").replace("{height}", "360")} for s in live]
 
 
 async def resolve(session, platform, text):
