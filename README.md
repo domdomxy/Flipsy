@@ -19,6 +19,8 @@ A Discord bot for moderation, levels, music, games, tickets and more, based on F
 
 Do not share your `.env` file or publish your Discord token.
 
+GitHub follows work without a token. If you follow several GitHub accounts, add `GITHUB_TOKEN` to `.env` so GitHub does not rate limit the checks.
+
 The bot also needs the **Server Members** and **Message Content** intents, switched on in the Discord developer portal.
 
 ## Website

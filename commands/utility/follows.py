@@ -100,11 +100,14 @@ class Follows(commands.Cog):
     async def announce(self, session, follow):
         channel = self.bot.get_channel(follow["channel_id"])
         if channel is None:
+            logger.warning("Follow %s skipped: channel %s was not found", follow["id"], follow["channel_id"])
             return
         name, posts = await latest(session, follow["platform"], follow["account"])
         seen = json.loads(follow["seen"])
-        if follow["platform"] == "github":  # its feed title doesn't name the account
-            name = follow["account"]
+        # GitHub follows saved from the old profile feed: start from the current commits, post nothing old
+        if follow["platform"] == "github" and seen and not any(key.startswith("github:") for key in seen):
+            self.store.saw(follow["id"], [p["id"] for p in posts])
+            return
         role = channel.guild.get_role(follow["role_id"])
         for post in [p for p in posts if p["id"] not in seen][-3:]:
             url = post["url"] if post["url"].startswith("http") else None

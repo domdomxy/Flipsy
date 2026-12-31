@@ -148,6 +148,33 @@ async def kick(session, slug):
                    "viewers": stream.get("viewer_count"), "image": stream.get("thumbnail")}]
 
 
+async def github(session, user):
+    """The newest commit of each recently pushed repository, oldest push first.
+
+    GitHub's profile feed (github.com/name.atom) can be hours behind, so the
+    repository list and each repository's commit feed are read instead."""
+    headers = {"Accept": "application/vnd.github+json"}
+    if token := os.getenv("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    async with session.get(f"https://api.github.com/users/{user}/repos",
+                           params={"sort": "pushed", "per_page": "5"}, headers=headers) as response:
+        response.raise_for_status()
+        repos = await response.json()
+    posts = []
+    for repo in repos[::-1]:
+        try:
+            _, commits = parse_feed(await fetch(session, f"https://github.com/{repo['full_name']}/commits.atom"))
+        except aiohttp.ClientResponseError as error:
+            if error.status in (404, 409):  # empty repository
+                continue
+            raise
+        if commits:
+            head = commits[-1]
+            posts.append({"id": f"github:{repo['full_name']}:{head['id'].rsplit('/', 1)[-1]}",
+                          "title": f"{repo['name']}: {head['title']}", "url": head["url"]})
+    return user, posts
+
+
 async def resolve(session, platform, text):
     """Turn what someone typed into the account to store, or raise ValueError."""
     text = text.strip().rstrip("/")
@@ -191,8 +218,9 @@ async def latest(session, platform, account):
         return await twitch(session, account)
     if platform == "kick":
         return await kick(session, account)
+    if platform == "github":
+        return await github(session, account)
     url = {"youtube": f"https://www.youtube.com/feeds/videos.xml?channel_id={account}",
-           "github": f"https://github.com/{account}.atom",
            "bluesky": f"https://bsky.app/profile/{account}/rss",
            "mastodon": f"https://{account}.rss",
            "steam": f"https://store.steampowered.com/feeds/news/app/{account}/"}.get(platform, account)
@@ -216,7 +244,7 @@ def explain(error, platform, text):
     status = getattr(error, "status", None)
     if status in (400, 404, 410):
         return f"The {what} was not found. Check the spelling or paste the profile link."
-    if status == 429:
+    if status in (403, 429):
         return f"{PLATFORMS[platform]} is not accepting requests right now. Try again in a few minutes."
     return f"The {what} can't be reached right now. Try again later."
 
