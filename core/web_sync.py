@@ -15,7 +15,7 @@ from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import CUSTOM_EMOJI, MAX_REACTIONS, MAX_TRIGGERS, normalize, split_emojis
 from commands.welcome.store import KINDS, GreetingStore
-from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports, web_status
+from core import report_log, web_reminders, web_cosmetics, web_moderation, web_posts, web_owner, web_preview, web_reports, web_status
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +70,8 @@ def ticket_look(options):
 
 
 class WebSync:
+    not_found = discord.NotFound
+
     def __init__(self, bot):
         self.bot = bot
         self.tags = TagStore()
@@ -376,6 +378,8 @@ class WebSync:
                                      guild.get_channel(int(text.get("channel") or 0)),
                                      guild.get_role(int(text.get("role") or 0)),
                                      int(text.get("id") or 0) if kind == "follow_edit" else None)
+        elif kind in ("post_send", "post_load"):
+            return await web_posts.change(self, guild, kind, text, read_embed)
         elif kind == "desk_save":
             return await self.change_desk(guild, text)
         elif kind == "category_toggle":
