@@ -73,8 +73,7 @@ class WebSync:
         next_publish = 0
         while True:
             try:
-                for raw in await self.bot.prefixes._remote("LPOP", "actions", 20) or []:
-                    await self.apply(json.loads(raw))
+                await self.drain()
                 if time.monotonic() >= next_publish:
                     next_publish = time.monotonic() + seconds
                     if self.status.due():  # first, so a failure further down doesn't read as offline
@@ -95,6 +94,17 @@ class WebSync:
             except Exception:  # one bad change must not stop the sync
                 logger.exception("Website sync failed")
             await asyncio.sleep(1 if time.monotonic() < self.fast_until else seconds)
+
+    async def drain(self, limit=20):
+        """Apply queued website changes. Each one leaves the queue only after it was handled,
+        so a crash or restart halfway through loses nothing."""
+        for raw in await self.bot.prefixes._remote("LRANGE", "actions", 0, limit - 1) or []:
+            try:
+                await self.apply(json.loads(raw))
+            except Exception:  # a broken change is dropped, or it would block the ones behind it
+                logger.exception("Website change failed")
+            if await self.bot.prefixes._remote("LPOP", "actions") is None:
+                break  # database unreachable: try again on the next round
 
     async def publish(self, key, value):
         text = json.dumps(value)
