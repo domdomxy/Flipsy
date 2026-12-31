@@ -14,7 +14,7 @@ from .config import EXTENSIONS
 from .prefixes import PrefixStore
 from .ratelimit import RateLimit
 from .visibility import is_private
-from .website import suggest_website, website_link, with_link
+from .website import suggest_website, browse_link, website_link, with_link
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,8 @@ class BoomerContext(commands.Context):
         # Warnings and errors ask to be ephemeral; they shouldn't carry a link.
         if not self.replied and not kwargs.get("ephemeral"):
             link = website_link(self)
+            if not link and (kwargs.get("embed") or isinstance(kwargs.get("view"), discord.ui.LayoutView)):
+                link = browse_link(self)
             if link:
                 args, kwargs = with_link(link, args, kwargs)
         self.replied = True

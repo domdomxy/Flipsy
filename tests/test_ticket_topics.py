@@ -6,7 +6,6 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-from commands.tickets.editor import MessageEditor, PanelEditor
 from commands.tickets.store import TicketStore
 from commands.tickets.topics import TopicForm, TopicPicker, answer_embed
 from commands.tickets.views import PanelView, SubjectForm
@@ -98,46 +97,3 @@ class AppearanceTests(unittest.TestCase):
             self.assertEqual(embed.thumbnail.url, "https://example.com/a.png")
 
 
-class EditorTests(unittest.TestCase):
-    def test_changes_redraw_the_same_message(self):
-        with tempfile.TemporaryDirectory() as folder:
-            service = MagicMock()
-            service.store = TicketStore(Path(folder) / "t.db")
-
-            def click():
-                item = interaction()
-                item.response.edit_message = AsyncMock()
-                item.guild.get_channel.return_value = None
-                return item
-
-            async def run():
-                guild = click().guild
-                editor = PanelEditor(service, guild)
-                labels = lambda: [c.label for c in editor.children if hasattr(c, "label")]
-                self.assertIn("Add category", labels())
-
-                form = TopicForm(editor)
-                for field, value in ((form.name, "FAQ"), (form.summary, ""), (form.answer, "Read"),
-                                     (form.tickets, "no")):
-                    field._value = value
-                saved = click()
-                await form.on_submit(saved)
-                saved.response.edit_message.assert_awaited_once()
-                saved.response.send_message.assert_not_awaited()
-                self.assertEqual(saved.response.edit_message.await_args.kwargs["embed"].title, "FAQ")
-                self.assertIn("Edit category", labels())
-
-                await editor.ask_remove(click())
-                self.assertEqual(len(service.store.topics(1)), 1)  # nothing removed yet
-                await editor.remove(click())
-                self.assertEqual(service.store.topics(1), [])
-                self.assertIn("Edit panel", labels())
-
-                member = MagicMock()
-                member.display_name, member.mention = "Sam", "<@1>"
-                tickets = MessageEditor(service, guild, member)
-                reset = click()
-                await tickets.reset(reset)
-                reset.response.edit_message.assert_awaited_once()
-
-            asyncio.run(run())

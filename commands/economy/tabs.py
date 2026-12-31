@@ -1,6 +1,8 @@
 """A box that switches between pages with buttons (or a menu when there are many), and arrows under long ones."""
 import discord
 
+from core.website import add_footer
+
 from core.box import NO_PINGS, container, disable
 
 
@@ -53,6 +55,7 @@ class TabView(discord.ui.LayoutView):
                     for key, (label, _) in self.tabs.items()]
         self.clear_items()
         self.add_item(container(embed, top=[tabs]))
+        add_footer(self)
         if len(pages) > 1:
             self.add_item(discord.ui.ActionRow(
                 self._button("Previous", self._chooser(self.selected, self.page - 1), disabled=self.page == 0),
@@ -77,3 +80,57 @@ class TabView(discord.ui.LayoutView):
 async def send_tabs(ctx, tabs, render, selected):
     view = TabView(ctx.author.id, tabs, render, selected)
     view.message = await ctx.send(view=view, allowed_mentions=NO_PINGS)
+
+
+class EmbedTabView(discord.ui.View):
+    """The same pages as TabView, in a classic embed: only those lay fields out inline."""
+
+    def __init__(self, owner_id, tabs, render, selected, footer=None):
+        super().__init__(timeout=180)
+        self.owner_id, self.tabs, self.render, self.footer = owner_id, tabs, render, footer
+        self.selected, self.page, self.message = selected, 0, None
+        self.embed = self.draw()
+
+    def draw(self):
+        pages = self.render(self.selected)
+        pages = pages if isinstance(pages, list) else [pages]
+        self.page = max(0, min(self.page, len(pages) - 1))
+        embed = pages[self.page]
+        if len(pages) > 1:
+            embed.set_footer(text=f"Page {self.page + 1} of {len(pages)}")
+        if self.footer:
+            embed.add_field(name="\u200b", value=self.footer, inline=False)
+        self.clear_items()
+        menu = discord.ui.Select(options=[
+            discord.SelectOption(label=label, value=key, description=about, default=key == self.selected)
+            for key, (label, about) in self.tabs.items()])
+
+        async def choose(interaction):
+            await self.show(interaction, menu.values[0], 0)
+        menu.callback = choose
+        self.add_item(menu)
+        if len(pages) > 1:
+            for label, step in (("Previous", -1), ("Next", 1)):
+                button = discord.ui.Button(label=label, disabled=not 0 <= self.page + step < len(pages))
+
+                async def turn(interaction, step=step):
+                    await self.show(interaction, self.selected, self.page + step)
+                button.callback = turn
+                self.add_item(button)
+        return embed
+
+    async def show(self, interaction, selected, page):
+        self.selected, self.page = selected, page
+        self.embed = self.draw()
+        await interaction.response.edit_message(embed=self.embed, view=self)
+
+    interaction_check = TabView.interaction_check
+
+    async def on_timeout(self):
+        for item in self.children:
+            item.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass

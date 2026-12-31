@@ -84,50 +84,5 @@ class Greetings(commands.Cog):
         if member.id != self.bot.user.id:
             await self.deliver(member, "leave")
 
-    async def show(self, ctx, kinds):
-        saved = self.store.all(ctx.guild.id)
-        link = f"<{dashboard(f'{ctx.guild.id}/welcome/join')}>"
-        if not any(kind in saved for kind in kinds):
-            await reply(ctx, "No messages yet", f"Nothing is set up. Create it on the website: {link}", "warning")
-            return
-        await ctx.defer()
-        for kind in kinds:
-            data = saved.get(kind)
-            if data is None:
-                await ctx.send(f"**{TITLES[kind]}**: not set.")
-                continue
-            channel = ctx.guild.get_channel(int(data.get("channel") or 0))
-            where = "sent as a DM" if kind == "dm" else channel.mention if channel else "channel missing"
-            state = "on" if self.enabled(ctx.guild, kind, channel) else "off"
-            await ctx.send(f"**{TITLES[kind]}** · {where} · {state}")
-            message = render(data, ctx.author, channel)
-            message["allowed_mentions"] = discord.AllowedMentions.none()
-            await ctx.send(**message)
-
-    @commands.hybrid_group(name="greeting", aliases=["greetings"], invoke_without_command=True, **meta("greeting"))
-    @commands.guild_only()
-    @commands.has_guild_permissions(manage_guild=True)
-    async def greeting(self, ctx):
-        await self.show(ctx, list(KINDS))
-
-    @greeting.command(name="welcome", **meta("greeting welcome"))
-    @commands.guild_only()
-    @commands.has_guild_permissions(manage_guild=True)
-    async def greeting_welcome(self, ctx):
-        await self.show(ctx, ["join"])
-
-    @greeting.command(name="farewell", **meta("greeting farewell"))
-    @commands.guild_only()
-    @commands.has_guild_permissions(manage_guild=True)
-    async def greeting_farewell(self, ctx):
-        await self.show(ctx, ["leave"])
-
-    @greeting.command(name="dm", **meta("greeting dm"))
-    @commands.guild_only()
-    @commands.has_guild_permissions(manage_guild=True)
-    async def greeting_dm(self, ctx):
-        await self.show(ctx, ["dm"])
-
-
 async def setup(bot):
     await bot.add_cog(Greetings(bot))

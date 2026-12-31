@@ -7,7 +7,6 @@ from discord.ext import commands
 from core.ui import reply
 
 from ..catalog import meta
-from .editor import MessageEditor, PanelEditor
 from .panel import button_label, panel_embed
 from .service import TicketError, TicketService
 from .store import TicketStore
@@ -104,56 +103,6 @@ class Tickets(commands.Cog):
         message = await channel.send(embed=panel_embed(self.bot, guild, self.store, channel),
                                      view=self.service.make_panel(guild.id))
         self.store.save_panel_location(guild.id, channel.id, message.id)
-
-    @ticket.command(name="setup", **meta("ticket setup"))
-    @commands.guild_only()
-    @admin
-    @commands.bot_has_guild_permissions(manage_channels=True, manage_roles=True)
-    @app_commands.describe(staff="Role that answers tickets", channel="Where to post the button")
-    async def setup_panel(self, ctx, staff: discord.Role, channel: discord.TextChannel = None):
-        channel = channel or ctx.channel
-        if staff.is_default() or staff.managed:
-            await reply(ctx, "Tickets", "Choose a regular role for your ticket staff, not @everyone or a bot role.", "warning")
-            return
-        allowed = channel.permissions_for(ctx.guild.me)
-        if not (allowed.view_channel and allowed.send_messages and allowed.embed_links):
-            await reply(ctx, "Tickets", f"I need permission to view, send messages and embed links in {channel.mention}.", "warning")
-            return
-        await ctx.defer(ephemeral=True)
-        await self.open_desk(ctx.guild, staff, channel)
-        await reply(ctx, "Tickets", f"Tickets are on, and the panel is posted in {channel.mention}.", "success")
-
-    @ticket.command(name="panel", **meta("ticket panel"))
-    @commands.guild_only()
-    async def edit_panel(self, ctx):
-        if not self.service.is_staff(ctx.author):
-            await reply(ctx, "Tickets", "Only ticket staff can do that.", "warning")
-            return
-        # Forms only open from a button or slash command, so prefix users get the same buttons.
-        await PanelEditor(self.service, ctx.guild).send(ctx)
-        await MessageEditor(self.service, ctx.guild, ctx.author).send(ctx)
-
-    @ticket.command(name="transcripts", **meta("ticket transcripts"))
-    @commands.guild_only()
-    @admin
-    @app_commands.describe(channel="Private channel for transcripts (leave empty to turn off)")
-    async def transcripts(self, ctx, channel: discord.TextChannel = None):
-        if self.store.settings(ctx.guild.id) is None:
-            await reply(ctx, "Tickets", "Tickets aren't set up yet. Run `ticket setup` first.", "warning")
-            return
-        if channel and channel.permissions_for(ctx.guild.default_role).view_channel:
-            await reply(ctx, "Tickets", "Transcripts are private, so choose a channel that not everyone can see.", "warning")
-            return
-        self.store.set_transcripts(ctx.guild.id, channel and channel.id)
-        answer = f"Transcripts of deleted tickets will be saved in {channel.mention}." if channel else "Transcripts are now off."
-        await reply(ctx, "Tickets", answer, "success")
-
-    @ticket.command(name="disable", **meta("ticket disable"))
-    @commands.guild_only()
-    @admin
-    async def disable(self, ctx):
-        self.store.disable(ctx.guild.id)
-        await reply(ctx, "Tickets", "New tickets are now off. Existing tickets are kept. Run `ticket setup` to turn them back on.", "success")
 
     @ticket.command(name="claim", **meta("ticket claim"))
     @commands.guild_only()

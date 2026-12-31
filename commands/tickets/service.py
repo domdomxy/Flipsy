@@ -63,7 +63,7 @@ class TicketService:
             category = settings and guild.get_channel(settings["category_id"] or 0)
             role = settings and guild.get_role(settings["staff_role_id"] or 0)
             if category is None or role is None:
-                raise TicketError("Tickets aren't available right now. Please ask an administrator to run `ticket setup`.")
+                raise TicketError("Tickets aren't available right now. Please ask an administrator to turn them on from the website.")
 
             existing = self.store.open_ticket(guild.id, member.id)
             if existing:

@@ -11,6 +11,9 @@ from core.ui import COLORS, make_embed, reply
 
 from ..catalog import CATEGORIES, meta
 
+# welcome messages are set up on the website and have no commands
+SHOWN = tuple(name for name in CATEGORIES if name != "welcome")
+
 
 def _format_cooldown(cooldown):
     if cooldown is None:
@@ -44,7 +47,7 @@ class HelpView(discord.ui.LayoutView):
 
     def text(self):
         if self.category is None:
-            lines = "\n".join(f"**{name.title()}** · {ABOUT[name]}" for name in CATEGORIES)
+            lines = "\n".join(f"**{name.title()}** · {ABOUT[name]}" for name in SHOWN)
             return (f"### Command guide\n-# Prefix `{self.prefix}`, or use `/`\n{lines}\n"
                     f"-# `{self.prefix}help <command>` explains one command.")
         lines = [f"`{command.name}` {command.description or command.short_doc}"
@@ -55,7 +58,7 @@ class HelpView(discord.ui.LayoutView):
         menu = discord.ui.Select(options=[
             discord.SelectOption(label="Overview", value="overview", default=self.category is None),
             *(discord.SelectOption(label=name.title(), value=name, description=ABOUT[name],
-                                   default=name == self.category) for name in CATEGORIES)])
+                                   default=name == self.category) for name in SHOWN)])
 
         async def choose(interaction):
             self.category = None if menu.values[0] == "overview" else menu.values[0]
@@ -179,7 +182,7 @@ class Help(commands.Cog):
     @help.autocomplete("topic")
     async def topic_autocomplete(self, interaction: discord.Interaction, current: str):
         current = current.lower()
-        topics = [(f"Category: {name.title()}", name) for name in CATEGORIES]
+        topics = [(f"Category: {name.title()}", name) for name in SHOWN]
         topics += sorted((c.qualified_name, c.qualified_name) for c in self.bot.walk_commands() if not c.hidden)
         return [
             app_commands.Choice(name=label, value=value)

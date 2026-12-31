@@ -134,6 +134,9 @@ class WebSync:
                         "posted": str((store.panel_location(guild.id, slot) or [""])[0])}
                        for slot in store.panel_slots(guild.id)],
             "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
+            "roles": [{"id": str(r.id), "name": r.name} for r in reversed(guild.roles)
+                      if not (r.is_default() or r.managed)],
+            "desk": self.desk(guild),
         }
 
     async def apply(self, action):
@@ -211,6 +214,40 @@ class WebSync:
             problem = f"Discord refused the change: {error.text}"
         await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
 
+    def desk(self, guild):
+        row = self.tickets.store.settings(guild.id)
+        return {"on": bool(row and row["category_id"]), "staff": str(row and row["staff_role_id"] or ""),
+                "transcripts": str(row and row["transcript_channel_id"] or "")}
+
+    async def change_desk(self, guild, text):
+        """Turn tickets on or off and choose the staff role and transcript channel."""
+        store, cog = self.tickets.store, self.bot.get_cog("Tickets")
+        if text.get("enabled") != "1":
+            store.disable(guild.id)
+            return None
+        staff = guild.get_role(int(text.get("staff") or 0))
+        if staff is None or staff.is_default() or staff.managed:
+            return "Choose a regular role for your ticket staff."
+        transcripts = guild.get_channel(int(text.get("transcripts") or 0))
+        if transcripts and transcripts.permissions_for(guild.default_role).view_channel:
+            return "Transcripts are private, so choose a channel that not everyone can see."
+        if not (guild.me.guild_permissions.manage_channels and guild.me.guild_permissions.manage_roles):
+            return "Flipsy needs the Manage Channels and Manage Roles permissions."
+        row = store.settings(guild.id)
+        category = row and guild.get_channel(row["category_id"] or 0)
+        if category:
+            store.configure(guild.id, category.id, staff.id)
+        else:
+            channel = guild.get_channel(int(text.get("channel") or 0))
+            if channel is None:
+                return "Choose a channel for the Open a ticket button."
+            allowed = channel.permissions_for(guild.me)
+            if not (allowed.view_channel and allowed.send_messages and allowed.embed_links):
+                return f"Flipsy needs to view, send and embed links in #{channel.name}."
+            await cog.open_desk(guild, staff, channel)
+        store.set_transcripts(guild.id, transcripts and transcripts.id)
+        return None
+
     async def change_panel(self, guild, kind, text):
         store = self.tickets.store
         slots = store.panel_slots(guild.id)
@@ -232,7 +269,7 @@ class WebSync:
                 channel = guild.get_channel(int(text["channel"]))
                 settings = store.settings(guild.id)
                 if channel is None or not settings or not settings["category_id"]:
-                    return "Saved, but not posted. Run the ticket setup command in Discord first."
+                    return "Saved, but not posted. Turn tickets on under Ticket setup first."
                 allowed = channel.permissions_for(guild.me)
                 missing = [name.replace("_", " ").title() for name in ("view_channel", "send_messages", "embed_links")
                            if not getattr(allowed, name)]
@@ -292,6 +329,8 @@ class WebSync:
             return web_moderation.save(self.bot, guild, kind, text)
         elif kind in ("greeting_save", "greeting_delete"):
             return self.change_greeting(guild, kind, text)
+        elif kind == "desk_save":
+            return await self.change_desk(guild, text)
         elif kind == "category_toggle":
             toggles, category = self.bot.get_cog("Toggles"), text["category"]
             if toggles is None or category not in CATEGORIES:

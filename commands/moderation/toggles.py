@@ -119,6 +119,8 @@ class Toggles(commands.Cog):
     def find(self, text):
         """(label, keys, covered keys) for a command or category name, or None."""
         text = " ".join(text.lower().split()).removeprefix("/")
+        if text in ("greeting welcome", "greeting farewell", "greeting dm"):  # website switches, not commands
+            return f"`{text}`", command_keys(text, "welcome"), []
         walk = list(self.bot.walk_commands())
         if text in CATEGORIES:
             covered = [f"cmd:{c.qualified_name}" for c in walk if c.extras.get("category") == text]

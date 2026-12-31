@@ -195,20 +195,11 @@ Giveaways are saved in `giveaways.db`. One that ran out while the bot was off is
 
 Tags are saved messages. Anyone can send one with `!tag <name>`; managing them needs **Manage Messages**.
 
-- `!tag create rules Be kind.` or `!tag embed rules Server rules | Be kind.`
-- `!tag edit`, `!tag delete`, `!tag list`
-- `!tag set <name> <option> <value>` customizes the embed. Options: `title`, `color`, `author`, `authoricon`, `footer`, `footericon`, `image`, `thumbnail`, `url` (the title's link). Use `none` to remove one. Triggers that send the tag use the same look.
+- Create, edit and delete tags on the website (**Tags** in the server sidebar). `!tag list` shows them.
 
 Ticket footers are a field in the **Edit panel** and **Edit ticket message** forms, written as `Text | icon link`. Leave it empty for the default footer, or type `none` to hide it.
 
-`!tag edit <name>` with no text opens the same kind of editor for a tag. `!tag embed <name>` with no text creates a new embed tag there.
-
-Triggers need **Manage Server**. Put phrases of more than one word in quotes.
-
-- `!trigger reply "good morning" Morning!`
-- `!trigger tag "the rules" rules`
-- `!trigger react "good job" 🎉`
-- `!trigger` lists them and `!trigger delete good job` removes one.
+Create, edit and delete triggers on the website (**Triggers**). `!trigger` lists them and needs **Manage Server**.
 
 Phrases match whole words and ignore capitals. A message gets at most one reply and three reactions, and replies are limited to one every 5 seconds per channel.
 
@@ -248,10 +239,9 @@ Flipsy needs **Manage Channels**, **Manage Roles**, **Move Members** and **Conne
 
 ## Tickets
 
-1. An administrator runs `!ticket setup @Staff #support`. Flipsy creates a **Tickets** category and posts an **Open a ticket** button.
-2. Optional: staff run `!ticket panel` to change the panel and the message inside new tickets. The message can use `{user}`, `{subject}`, `{details}`, `{number}` and `{server}`.
-3. Optional: `!ticket transcripts #private-channel` keeps a text copy of every deleted ticket.
-4. Members press the button and get a private channel. Each member can have one open ticket.
+1. An administrator opens **Tickets → Setup** on the website, chooses the staff role and channel, and saves. A transcript channel is optional.
+2. Optional: change panels and categories on the website.
+3. Members press the button and get a private channel. Each member can have one open ticket.
 
 Staff can claim, unclaim, close, reopen and delete tickets, and use `!ticket add` / `!ticket remove`. The staff role and anyone with **Manage Server** count as staff. Flipsy needs **Manage Channels** and **Manage Roles**.
 
@@ -274,7 +264,7 @@ Channel rules beat server rules, and threads follow their parent channel. `help`
 
 ## Welcome, farewell and welcome DM
 
-Build the three messages on the website (**Welcome** in the server sidebar), as plain text or an embed. `!greeting` previews them all. `!command disable welcome` (or `greeting welcome`, `greeting farewell`, `greeting dm`) stops them.
+Build the three messages on the website (**Welcome** in the server sidebar), as plain text or an embed. `!command disable welcome` (or `greeting welcome`, `greeting farewell`, `greeting dm`) stops them.
 
 ## Log channels
 

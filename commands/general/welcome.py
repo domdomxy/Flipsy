@@ -32,7 +32,7 @@ def welcome_embed(bot, guild):
     embed.add_field(
         name="Recommended setup",
         value=f"`{prefix}modlog add #channel` to log moderation actions\n"
-              f"`{prefix}ticket setup @Staff #channel` to open a support desk\n"
+              f"Turn on tickets from the website dashboard\n"
               f"`{prefix}prefix set ?` to change the prefix",
         inline=False)
     embed.add_field(name="Permissions",

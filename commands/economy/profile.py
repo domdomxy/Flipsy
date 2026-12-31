@@ -1,6 +1,8 @@
 """The profile and its pages. Several commands open it on a particular page."""
 import time
 
+import discord
+
 from core.ui import make_embed
 
 from ..levels.progression import calculate_level, progress_for
@@ -8,7 +10,8 @@ from .icons import named
 from . import games, kitchen, ranks
 from .games import HUNT_WAIT
 from .shop import kitchen_offers, weapon_offers
-from .tabs import send_tabs
+from .tabs import EmbedTabView
+from core.website import website_link
 
 TABS = {
     "overview": ("Overview", "Levels, noodles and gear"),
@@ -123,4 +126,8 @@ async def open_profile(ctx, wallets, member, tab="overview"):
             cooldowns_page(embed, wallet)
         return embed
 
-    await send_tabs(ctx, tabs, render, tab)
+    link = website_link(ctx)
+    view = EmbedTabView(ctx.author.id, tabs, render, tab, link)
+    if hasattr(ctx, "replied"):
+        ctx.replied = True  # the link is already in the embed
+    view.message = await ctx.send(embed=view.embed, view=view, allowed_mentions=discord.AllowedMentions.none())

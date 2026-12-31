@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 import discord
 
+from core.website import add_footer
+
 from core.box import container, disable
 from core.ui import build_embed
 
@@ -156,6 +158,7 @@ class ShopView(discord.ui.LayoutView):
 
         self.clear_items()
         self.add_item(container(embed or self.embed(), top=[tabs], bottom=rows))
+        add_footer(self)
         if pages > 1:
             self.add_item(discord.ui.ActionRow(
                 self._button("Previous", self._turn(-1), disabled=self.page == 0),

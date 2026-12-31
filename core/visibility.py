@@ -18,7 +18,7 @@ PRIVATE_COMMANDS = {
     "economyrules", "cooldowns", "reminders", "gift", "take",
     "tz set", "tz remove",
     "pot guide", "pot pantry", "pot book",
-    "tag create", "tag embed", "tag edit", "tag set", "tag delete",
+    
     "levels enable", "levels disable", "levelreward add", "levelreward remove",
     # personal speech settings and server speech setup
     "tts", "tts voice", "tts voices", "tts speed", "tts pitch", "tts reset", "tts settings",
