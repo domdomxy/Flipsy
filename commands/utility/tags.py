@@ -65,7 +65,10 @@ def tag_message(title, content, options, guild=None, member=None, channel=None, 
     description, embed.description = embed.description, None  # already run above
     embed = fill_embed(embed, guild, member, channel)
     embed.description = description
-    return {"embed": embed, "allowed_mentions": NO_PINGS}
+    message = {"embed": embed, "allowed_mentions": NO_PINGS}
+    if options.get("above"):
+        message["content"] = Script(found).run(options["above"])[:2000] or None
+    return message
 
 
 def script_embed(data):

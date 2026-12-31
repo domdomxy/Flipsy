@@ -9,7 +9,7 @@ import discord
 
 from commands.catalog import CATEGORIES
 from core.gates import SERVER
-from commands.tickets.panel import check_look, panel_embed, refresh_panel
+from commands.tickets.panel import check_look, panel_above, panel_embed, refresh_panel
 from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
@@ -33,13 +33,17 @@ def read_embed(text):
     for key in ("author", "footer"):
         if text.get(key):
             options[key] = text[key]
+    if text.get("above"):
+        options["above"] = text["above"]  # plain text posted over the embed
     title = text.get("title", "")
     fields = [{"name": str(f.get("name", "")).strip(), "value": str(f.get("value", "")).strip(),
                "inline": bool(f.get("inline"))} for f in json.loads(text.get("fields") or "[]")]
     fields = [f for f in fields if f["name"] or f["value"]]
     if fields:
         options["fields"] = fields
-    if len(title) > 256 or any(len(options.get(k, "")) > 256 for k in ("author", "footer")):
+    if len(options.get("above", "")) > 2000:
+        problem = "The message above the embed can use at most 2000 characters."
+    elif len(title) > 256 or any(len(options.get(k, "")) > 256 for k in ("author", "footer")):
         problem = "Title, author and footer can use at most 256 characters."
     elif len(fields) > 25 or any(len(f["name"]) > 256 or len(f["value"]) > 1024 for f in fields):
         problem = "Use up to 25 fields, with 256 character titles and 1024 character descriptions."
@@ -290,7 +294,9 @@ class WebSync:
                     return None
         message = None
         if channel:
-            message = await channel.send(embed=panel_embed(self.bot, guild, store, channel, slot),
+            message = await channel.send(content=panel_above(guild, store, channel, slot),
+                                         allowed_mentions=discord.AllowedMentions.none(),
+                                         embed=panel_embed(self.bot, guild, store, channel, slot),
                                          view=self.tickets.make_panel(guild.id, slot))
         old_channel = old and guild.get_channel(old[0])
         if old_channel:

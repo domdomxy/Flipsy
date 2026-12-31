@@ -2,6 +2,8 @@
 import logging
 import discord
 
+from core.placeholders import fill, words
+
 from core.placeholders import fill_embed
 from core.ui import build_embed
 
@@ -45,6 +47,12 @@ MENU_DESCRIPTION = ("Choose a category from the menu below.\n\n"
                     "You'll either get the answer right away or be able to open a private ticket with our staff.")
 
 
+def panel_above(guild, store, channel=None, slot=1):
+    """The plain text over a panel's embed, or None."""
+    text = store.panel_values(guild.id, slot).get("above", "")
+    return fill(text, words(guild, channel=channel))[:2000] or None
+
+
 def panel_embed(bot, guild, store, channel=None, slot=1):
     saved = store.panel_values(guild.id, slot)
     values = {**DEFAULTS, **saved}
@@ -82,6 +90,8 @@ async def refresh_panel(service, guild, only=None):
             continue
         try:
             await channel.get_partial_message(location[1]).edit(
+                content=panel_above(guild, service.store, channel, slot),
+                allowed_mentions=discord.AllowedMentions.none(),
                 embed=panel_embed(service.bot, guild, service.store, channel, slot),
                 view=service.make_panel(guild.id, slot))
         except discord.NotFound:  # deleted while the bot was offline

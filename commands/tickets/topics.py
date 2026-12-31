@@ -6,6 +6,8 @@ import json
 
 import discord
 
+from core.placeholders import fill, words
+
 from core.blacklist import allow_interaction
 from core.placeholders import fill_embed
 from core.ui import build_embed
@@ -21,6 +23,11 @@ def topic_menu(topics, placeholder):
         discord.SelectOption(label=topic["name"], value=str(topic["id"]),
                              description=topic["summary"] or None)
         for topic in topics[:MAX_TOPICS]])
+
+
+def answer_above(guild, topic, member=None, channel=None):
+    text = json.loads(topic["look"]).get("above", "")
+    return fill(text, words(guild, member, channel))[:2000] or None
 
 
 def answer_embed(bot, guild, topic, member=None, channel=None):
@@ -101,6 +108,8 @@ async def show_topic(service, interaction, topic_id, open_form):
     # A private reply, so a shared menu never changes under someone else.
     view = OpenTicket(service, topic, open_form) if topic["tickets"] else discord.utils.MISSING
     await interaction.response.send_message(
+        content=answer_above(interaction.guild, topic, interaction.user, interaction.channel),
+        allowed_mentions=discord.AllowedMentions.none(),
         embed=answer_embed(service.bot, interaction.guild, topic, interaction.user, interaction.channel), view=view, ephemeral=True)
 
 

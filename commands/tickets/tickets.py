@@ -7,7 +7,7 @@ from discord.ext import commands
 from core.ui import reply
 
 from ..catalog import meta
-from .panel import button_label, panel_embed
+from .panel import button_label, panel_above, panel_embed
 from .service import TicketError, TicketService
 from .store import TicketStore
 from .views import ClosedControls, PanelView, TicketControls
@@ -100,7 +100,9 @@ class Tickets(commands.Cog):
             category = (discord.utils.get(guild.categories, name="Tickets")
                         or await guild.create_category("Tickets", reason="Ticket setup"))
         self.store.configure(guild.id, category.id, staff.id)
-        message = await channel.send(embed=panel_embed(self.bot, guild, self.store, channel),
+        message = await channel.send(content=panel_above(guild, self.store, channel),
+                                     allowed_mentions=discord.AllowedMentions.none(),
+                                     embed=panel_embed(self.bot, guild, self.store, channel),
                                      view=self.service.make_panel(guild.id))
         self.store.save_panel_location(guild.id, channel.id, message.id)
 

@@ -37,7 +37,10 @@ def render(data, member, channel=None):
         embed.set_image(url=look["image"])
     if look.get("thumbnail"):
         embed.set_thumbnail(url=look["thumbnail"])
-    return {"embed": fill_embed(embed, member.guild, member, channel), "allowed_mentions": mentions}
+    message = {"embed": fill_embed(embed, member.guild, member, channel), "allowed_mentions": mentions}
+    if look.get("above"):
+        message["content"] = fill(look["above"], found)[:2000]
+    return message
 
 
 class Greetings(commands.Cog):
