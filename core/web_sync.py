@@ -13,7 +13,7 @@ from commands.tickets.panel import check_look, panel_above, panel_embed, refresh
 from commands.tickets.topics import MAX_TOPICS
 from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
-from commands.utility.triggers import MAX_TRIGGERS, is_usable_emoji, normalize
+from commands.utility.triggers import CUSTOM_EMOJI, MAX_REACTIONS, MAX_TRIGGERS, normalize, split_emojis
 from commands.welcome.store import KINDS, GreetingStore
 from core import report_log, web_reminders, web_cosmetics, web_moderation, web_owner, web_preview, web_reports, web_status
 
@@ -159,6 +159,7 @@ class WebSync:
             "panels": [{**store.panel_values(guild.id, slot), "slot": slot,
                         "posted": str((store.panel_location(guild.id, slot) or [""])[0])}
                        for slot in store.panel_slots(guild.id)],
+            "emojis": [{"id": str(e.id), "name": e.name, "animated": e.animated} for e in guild.emojis if e.available],
             "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
             "roles": [{"id": str(r.id), "name": r.name, "color": f"#{r.color.value:06x}" if r.color.value else ""}
                       for r in reversed(guild.roles)
@@ -439,8 +440,13 @@ class WebSync:
                         return problem
                     options.setdefault("color", "5865F2")
                     value = json.dumps({"title": title, "content": value, "options": options})
-                if how == "emoji" and not is_usable_emoji(value):
-                    return "Flipsy can't react with that emoji."
+                if how == "emoji":
+                    emojis = split_emojis(value)
+                    if not 0 < len(emojis) <= MAX_REACTIONS:
+                        return f"Choose 1 to {MAX_REACTIONS} emojis, with no other text."
+                    if any(CUSTOM_EMOJI.fullmatch(e) and not self.bot.get_emoji(int(e[:-1].rsplit(":", 1)[1])) for e in emojis):
+                        return "Flipsy can't use one of those emojis. Pick one from a server it is in."
+                    value = " ".join(emojis)
                 if how == "tag" and self.tags.tag(guild.id, value) is None:
                     return "That tag doesn't exist."
                 rows = {(row[0], row[1]) for row in self.tags.triggers(guild.id)}

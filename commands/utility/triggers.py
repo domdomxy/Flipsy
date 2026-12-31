@@ -18,9 +18,14 @@ from .tags_store import TagStore
 logger = logging.getLogger(__name__)
 
 MAX_TRIGGERS = 100
-MAX_REACTIONS = 3  # per message
+MAX_REACTIONS = 5  # per trigger, and per message
 REPLY_COOLDOWN = 5  # seconds per channel, so a repeated phrase can't flood it
 CUSTOM_EMOJI = re.compile(r"<a?:\w+:\d+>")
+_PICTURE = ("[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23fa\u24c2\u25aa-\u27bf\u2934\u2935"
+            "\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001f000-\U0001faff]"
+            "[\ufe0f\U0001f3fb-\U0001f3ff]?[\U000e0020-\U000e007f]*")
+# one custom emoji, flag, keycap or (possibly joined) standard emoji
+ONE_EMOJI = re.compile(rf"{CUSTOM_EMOJI.pattern}|[\U0001f1e6-\U0001f1ff]{{2}}|[0-9#*]\ufe0f?\u20e3|{_PICTURE}(?:\u200d{_PICTURE})*")
 
 
 def normalize(phrase):
@@ -32,9 +37,19 @@ def contains(text, phrase):
     return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text) is not None
 
 
-def is_usable_emoji(emoji):
-    emoji = emoji.strip()
-    return bool(CUSTOM_EMOJI.fullmatch(emoji)) or (bool(emoji) and not emoji.isascii())
+def split_emojis(value):
+    """The separate emojis in value, or an empty list if it holds anything else."""
+    found, position, value = [], 0, value.strip()
+    while position < len(value):
+        if value[position].isspace():
+            position += 1
+            continue
+        match = ONE_EMOJI.match(value, position)
+        if match is None:
+            return []
+        found.append(match[0])
+        position = match.end()
+    return list(dict.fromkeys(found))
 
 
 class Triggers(commands.Cog):
@@ -64,7 +79,8 @@ class Triggers(commands.Cog):
 
         text = normalize(message.content)
         matches = [row for row in rows if contains(text, row[0])]
-        for _, _, _, emoji in [row for row in matches if row[1] == "react"][:MAX_REACTIONS]:
+        emojis = dict.fromkeys(e for row in matches if row[1] == "react" for e in split_emojis(row[3]))
+        for emoji in list(emojis)[:MAX_REACTIONS]:  # Discord takes one emoji per request
             try:
                 await message.add_reaction(emoji)
             except discord.HTTPException as error:
