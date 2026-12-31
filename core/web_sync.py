@@ -122,6 +122,7 @@ class WebSync:
             "channelRules": {str(channel): {key: on for (scope, key), on in rules.items() if scope == channel}
                              for channel in {scope for scope, _ in rules if scope != SERVER}},
             "off": [name for name in CATEGORIES if rules.get((SERVER, f"cat:{name}")) is False],
+            "follows": follows.listing(guild.id) if (follows := self.bot.get_cog("Follows")) else None,
             "tags": [dict(zip(("name", "title", "content", "options"), (name, *self.tags.tag(guild.id, name))),
                       **self.history(guild, "tags", name))
                      for name in self.tags.tag_names(guild.id)],
@@ -329,6 +330,16 @@ class WebSync:
             return web_moderation.save(self.bot, guild, kind, text)
         elif kind in ("greeting_save", "greeting_delete"):
             return self.change_greeting(guild, kind, text)
+        elif kind in ("follow_add", "follow_remove"):
+            follows = self.bot.get_cog("Follows")
+            if follows is None:
+                return "Following accounts is unavailable right now."
+            if kind == "follow_remove":
+                follows.store.remove(guild.id, int(text.get("id") or 0))
+                return None
+            return await follows.add(guild, text.get("platform"), text.get("account", "")[:300],
+                                     guild.get_channel(int(text.get("channel") or 0)),
+                                     guild.get_role(int(text.get("role") or 0)))
         elif kind == "desk_save":
             return await self.change_desk(guild, text)
         elif kind == "category_toggle":

@@ -22,6 +22,12 @@ def _entry(category, description, usage="", permissions="Everyone", examples=(),
 
 
 COMMANDS = {
+    "follow": _entry("utility", "See the accounts this server follows.", "", "Manage Server", ["{prefix}follow"]),
+    "follow add": _entry("utility", "Announce new posts from YouTube, Twitch, GitHub or an RSS feed.",
+                         "<platform> <account> <#channel> [@role]", "Manage Server",
+                         ["{prefix}follow add youtube @NoodleCoreTV #news @Updates"]),
+    "follow remove": _entry("utility", "Stop following an account.", "<number>", "Manage Server",
+                            ["{prefix}follow remove 2"]),
     # Moderation
     "warn": _entry("moderation", "Warn a member and keep it on record.",
                    "<@member> <reason>", "Moderate Members", ["{prefix}warn @member Spamming"]),

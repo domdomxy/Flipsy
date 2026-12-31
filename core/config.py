@@ -24,6 +24,7 @@ DEFAULT_PREFIX = "!"
 EXTENSIONS = (
     "core.errors",
     "commands.activity.server",
+    "commands.utility.follows",
     "commands.economy.casino",
     "commands.economy.economy",
     "commands.economy.hunting",
