@@ -31,10 +31,15 @@ def announcement(platform, name, post, url):
     }[platform]
     # GitHub and YouTube entry text is mostly markup or link lists
     summary = post.get("summary") if platform in ("youtube", "rss", "bluesky", "mastodon", "steam") else ""
+    if post.get("sha"):
+        headline = "New commit"
+        line = f"{who} pushed to **{discord.utils.escape_markdown(post['repo'])}**."
     embed = discord.Embed(title=post["title"][:256], url=url, color=color, timestamp=discord.utils.utcnow(),
                           description=f"{line}\n\n>>> {summary}" if summary else line)
     embed.set_author(name=f"{headline} from {name}"[:256])
     embed.set_footer(text=f"{PLATFORMS[platform]} update")
+    if post.get("sha"):
+        embed.add_field(name="Commit", value=f"[`{post['sha']}`]({url})" if url else f"`{post['sha']}`")
     if post.get("game"):
         embed.add_field(name="Playing", value=post["game"][:1024])
     if post.get("viewers") is not None:
@@ -129,7 +134,7 @@ class Follows(commands.Cog):
             view = discord.utils.MISSING
             if url and len(url) <= 512:
                 view = discord.ui.View(timeout=None)
-                label = {"youtube": "Watch", "twitch": "Watch live", "kick": "Watch live"}.get(follow["platform"], "Open post")
+                label = {"youtube": "Watch", "twitch": "Watch live", "kick": "Watch live"}.get(follow["platform"], "View commit" if post.get("sha") else "Open post")
                 view.add_item(discord.ui.Button(label=label, url=url))
             await channel.send(content=role.mention if role else None, embed=embed, view=view,
                                allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False))

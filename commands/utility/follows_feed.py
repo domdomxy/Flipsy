@@ -175,7 +175,8 @@ async def github(session, user):
         if commits:
             head = commits[-1]
             posts.append({"id": f"github:{repo['full_name']}:{head['id'].rsplit('/', 1)[-1]}",
-                          "title": f"{repo['name']}: {head['title']}", "url": head["url"]})
+                          "title": head["title"], "url": head["url"], "repo": repo["name"],
+                          "sha": head["id"].rsplit("/", 1)[-1][:7]})
     return user, posts
 
 

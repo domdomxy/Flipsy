@@ -11,10 +11,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.config import TIMEZONE_DATABASE
+from core.config import ECONOMY_DATABASE, TIMEZONE_DATABASE
 from core.ui import reply
 
 from ..catalog import meta
+from ..economy.store import Wallets
 from .timezone_cards import create_list_card, create_member_card
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,12 @@ class TimezoneList(discord.ui.View):
 class Timezone(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self.wallets = Wallets(ECONOMY_DATABASE)
         run(SCHEMA)
+
+    async def card(self, guild, member, location, zone):
+        background = self.wallets.wallet(guild.id, member.id).get("background", "default")
+        return await create_member_card(member, location, zone, now_in(zone), background)
 
     async def show(self, ctx, member):
         member = member or ctx.author
@@ -129,7 +135,7 @@ class Timezone(commands.Cog):
             return
         location, zone = rows[0]
         await ctx.defer(ephemeral=True)
-        await ctx.send(file=await create_member_card(member, location, zone, now_in(zone)))
+        await ctx.send(file=await self.card(ctx.guild, member, location, zone))
 
     @commands.hybrid_group(name="timezone", fallback="show",
                            invoke_without_command=True, **meta("timezone"))
@@ -159,7 +165,7 @@ class Timezone(commands.Cog):
 
         name, zone = found
         run("INSERT OR REPLACE INTO timezones VALUES (?, ?, ?, ?)", ctx.guild.id, ctx.author.id, name, zone)
-        card = await create_member_card(ctx.author, name, zone, now_in(zone))
+        card = await self.card(ctx.guild, ctx.author, name, zone)
         await ctx.send("Saved. Members of this server can now see this.", file=card)
 
     @tz.command(name="remove", **meta("timezone remove"))
