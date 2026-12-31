@@ -201,6 +201,8 @@ Tags are saved messages. Anyone can send one with `!tag <name>`; managing them n
 
 Ticket footers are a field in the **Edit panel** and **Edit ticket message** forms, written as `Text | icon link`. Leave it empty for the default footer, or type `none` to hide it.
 
+To post or edit a message as Flipsy (needs **Manage Server**), use **Embeds** on the website or `!message send #channel text`, `!message embed #channel Title | text` and `!message edit <link> new text`.
+
 Create, edit and delete triggers on the website (**Triggers**). `!trigger` lists them and needs **Manage Server**.
 
 Phrases match whole words and ignore capitals. A message gets at most one reply and three reactions, and replies are limited to one every 5 seconds per channel.

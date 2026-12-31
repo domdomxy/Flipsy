@@ -70,8 +70,6 @@ def ticket_look(options):
 
 
 class WebSync:
-    not_found = discord.NotFound
-
     def __init__(self, bot):
         self.bot = bot
         self.tags = TagStore()
@@ -213,6 +211,13 @@ class WebSync:
                                           action["data"].get("reason", ""))
             if message:
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
+            return
+        if action["type"] == "post_load":
+            data = action["data"]
+            self.fast_until = time.monotonic() + 120  # the page is open: answer quickly
+            if data.get("message"):
+                found = await web_posts.load(guild, data)
+                await self.bot.prefixes._remote("SET", f"post:{data['by']}:{data['id']}", json.dumps(found), "EX", 60)
             return
         if action["type"] == "preview":
             data = action["data"]
@@ -378,8 +383,8 @@ class WebSync:
                                      guild.get_channel(int(text.get("channel") or 0)),
                                      guild.get_role(int(text.get("role") or 0)),
                                      int(text.get("id") or 0) if kind == "follow_edit" else None)
-        elif kind in ("post_send", "post_load"):
-            return await web_posts.change(self, guild, kind, text, read_embed)
+        elif kind == "post_send":
+            return await web_posts.change(guild, text, read_embed)
         elif kind == "desk_save":
             return await self.change_desk(guild, text)
         elif kind == "category_toggle":

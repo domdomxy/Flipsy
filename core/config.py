@@ -59,6 +59,7 @@ EXTENSIONS = (
     "commands.utility.report",
     "commands.utility.snipe",
     "commands.utility.tags",
+    "commands.utility.messages",
     "commands.utility.timezone",
     "commands.utility.translate",
     "commands.utility.triggers",

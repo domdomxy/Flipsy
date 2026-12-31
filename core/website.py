@@ -9,6 +9,7 @@ PAGES = {
     "profile": ("/dashboard/member/{id}", "See your profile on the website", None),
     "cooldowns": ("/dashboard/member/{id}/reminders", "Set cooldown reminders on the website", None),
     "shop": ("/dashboard/member/{id}/backgrounds/rank", "Shop for backgrounds on the website", None),
+    "message": ("/dashboard/{id}/embeds", "Build richer messages on the website", None),
     "help": ("/commands", "Browse the commands list", None),
     "ping": ("/status", "See Flipsy's live status", None),
     "leaderboard": ("/dashboard/member/{id}/backgrounds/leaderboard", "Change your leaderboard background", None),
