@@ -13,7 +13,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core.website import add_footer
-from core.ui import COLORS
+from core.ui import COLORS, notice
 
 from core.config import ECONOMY_DATABASE
 from core.ui import reply
@@ -215,8 +215,8 @@ class Reminders(commands.Cog):
         user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
         prefix = self.bot.prefixes.get(None)
         try:
-            await user.send(f"\u23F0 Your **{command}** is ready!\n"
-                            f"-# Turn this off with `{prefix}reminders {command} off`.")
+            await user.send(embed=notice(f"Your **{command}** is ready to use again.", "brand", f"\u23F0 {command.title()} is ready",
+                                         f"Turn this off with `{prefix}reminders {command} off`."))
         except discord.Forbidden:  # DMs closed: say so where they used the command
             await self.send_channel(user_id, command, channel_id, message_id,
                                     note=" I couldn't DM you, so check your privacy settings.")
@@ -232,7 +232,8 @@ class Reminders(commands.Cog):
             kwargs["reference"] = discord.MessageReference(
                 message_id=message_id, channel_id=channel_id, fail_if_not_exists=False
             )
-        await channel.send(f"<@{user_id}> Your **{command}** cooldown is over!{note}", **kwargs)
+        # the mention stays outside the embed, or it would not ping
+        await channel.send(f"<@{user_id}>", embed=notice(f"Your **{command}** cooldown is over!", "brand", note=note.strip() or None), **kwargs)
 
     @check_reminders.before_loop
     async def before_check_reminders(self):

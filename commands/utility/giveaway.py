@@ -224,7 +224,8 @@ class Giveaways(commands.Cog):
         # Mentions inside an embed don't notify anyone, so the winners are also named above it.
         content = f"Congratulations {mentions(winners)}!" if winners else None
         users = [discord.Object(user) for user in winners]
-        embed = discord.Embed(description=text, color=ORANGE)
+        embed = discord.Embed(title="\U0001F389 We have winners!" if winners else "No winner this time",
+                              description=text, color=ORANGE)
         if winners:
             embed.set_footer(text="Claim your reward as soon as possible.")
         await message.channel.send(

@@ -79,7 +79,8 @@ class Translate(commands.Cog):
 
         embed = discord.Embed(title=title, description=translated[:4000], color=discord.Color.blurple())
         original = text if len(text) <= 1000 else f"{text[:1000]}…"
-        embed.add_field(name="Original", value=original, inline=False)
+        quoted = "\n".join(f"> {line}" for line in original.split("\n"))
+        embed.add_field(name="Original", value=quoted[:1024], inline=False)
         embed.set_footer(text=f"{bot_name(self.bot, guild)} Translate • {service}")
         return embed
 

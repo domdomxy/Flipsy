@@ -72,14 +72,20 @@ class Follows(commands.Cog):
         role = channel.guild.get_role(follow["role_id"])
         verb = "is live" if follow["platform"] == "twitch" else "posted something new"
         for post in [p for p in posts if p["id"] not in seen][-3:]:
-            embed = discord.Embed(title=post["title"][:256], color=0x5865F2,
-                                  url=post["url"] if post["url"].startswith("http") else None)
+            url = post["url"] if post["url"].startswith("http") else None
+            color = {"youtube": 0xFF0033, "twitch": 0x9146FF, "github": 0x6E7681, "rss": 0xF26522}[follow["platform"]]
+            embed = discord.Embed(title=post["title"][:256], url=url, color=color, timestamp=discord.utils.utcnow())
             embed.set_author(name=f"{name or PLATFORMS[follow['platform']]} {verb}"[:256])
             embed.set_footer(text=PLATFORMS[follow["platform"]])
             if follow["platform"] == "youtube":
                 video = post["id"].rsplit(":", 1)[-1]
                 embed.set_image(url=f"https://i.ytimg.com/vi/{video}/hqdefault.jpg")
-            await channel.send(content=role.mention if role else None, embed=embed,
+            view = discord.utils.MISSING
+            if url and len(url) <= 512:
+                view = discord.ui.View(timeout=None)
+                label = {"youtube": "Watch", "twitch": "Watch live"}.get(follow["platform"], "Open post")
+                view.add_item(discord.ui.Button(label=label, url=url))
+            await channel.send(content=role.mention if role else None, embed=embed, view=view,
                                allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False))
             seen.append(post["id"])
             self.store.saw(follow["id"], seen)

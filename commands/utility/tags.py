@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.placeholders import fill, fill_embed, words
+from core.tagscript import Script
 from core.ui import COLORS, reply
 
 from ..catalog import meta
@@ -37,10 +38,18 @@ def is_embed(title, options):
     return bool(title or set(options) - {"staff"})
 
 
-def tag_message(title, content, options, guild=None, member=None, channel=None):
-    """Keyword arguments that send a tag."""
+def tag_message(title, content, options, guild=None, member=None, channel=None, args="", actions=None):
+    """Keyword arguments that send a tag. Pass a dict as actions to allow embed, react and delete blocks."""
+    found = words(guild, member, channel)
+    found["args"] = args
+    found.update({str(n): word for n, word in enumerate(args.split()[:20], 1)})
+    content = Script(found, actions).run(content or "")
     if not is_embed(title, options):
-        return {"content": fill(content, words(guild, member, channel))[:2000], "allowed_mentions": NO_PINGS}
+        extra = (actions or {}).get("embed")
+        if not extra:
+            return {"content": content[:2000] or "\u200b", "allowed_mentions": NO_PINGS}
+        return {"content": content[:2000] or None, "embed": script_embed(extra), "allowed_mentions": NO_PINGS}
+    content = content[:4096]
     embed = discord.Embed(title=title or None, description=content, url=options.get("url"),
                           color=int(options["color"], 16) if "color" in options else COLORS["brand"])
     if "author" in options or "authoricon" in options:
@@ -53,7 +62,33 @@ def tag_message(title, content, options, guild=None, member=None, channel=None):
         embed.set_thumbnail(url=options["thumbnail"])
     for field in options.get("fields", []):
         embed.add_field(name=field["name"] or "\u200b", value=field["value"] or "\u200b", inline=field["inline"])
-    return {"embed": fill_embed(embed, guild, member, channel), "allowed_mentions": NO_PINGS}
+    description, embed.description = embed.description, None  # already run above
+    embed = fill_embed(embed, guild, member, channel)
+    embed.description = description
+    return {"embed": embed, "allowed_mentions": NO_PINGS}
+
+
+def script_embed(data):
+    """The embed built by {embed(...)} blocks, cut to Discord's limits."""
+    def link(key):
+        return data[key] if data.get(key, "").startswith(("https://", "http://")) else None
+
+    color = data.get("color", "").strip().lstrip("#")
+    embed = discord.Embed(title=data.get("title", "")[:256] or None, description=data.get("description", "")[:4096] or None,
+                          url=link("url"), color=int(color, 16) if re.fullmatch(r"[0-9a-fA-F]{6}", color) else COLORS["brand"])
+    if data.get("author"):
+        embed.set_author(name=data["author"][:256])
+    if data.get("footer"):
+        embed.set_footer(text=data["footer"][:2048])
+    if link("image"):
+        embed.set_image(url=link("image"))
+    if link("thumbnail"):
+        embed.set_thumbnail(url=link("thumbnail"))
+    for name, value, inline in data.get("fields", [])[:10]:
+        embed.add_field(name=name[:256] or "\u200b", value=value[:1024] or "\u200b", inline=inline)
+    if not (embed.title or embed.description or embed.fields or embed.image):
+        embed.description = "\u200b"
+    return embed
 
 
 def split_embed(text):
@@ -77,7 +112,7 @@ class Tags(commands.Cog):
     @commands.hybrid_group(fallback="send", invoke_without_command=True, **meta("tag"))
     @commands.guild_only()
     @app_commands.describe(name="Tag to send")
-    async def tag(self, ctx, name: str):
+    async def tag(self, ctx, name: str, *, args: str = ""):
         tag = self.store.tag(ctx.guild.id, clean_name(name))
         if tag is None:
             await self.missing(ctx, name)
@@ -85,7 +120,17 @@ class Tags(commands.Cog):
         if not may_use(ctx.author, tag[2]):
             await reply(ctx, "Staff only", "Only staff can use this tag.", "warning")
             return
-        await ctx.send(**tag_message(*tag, guild=ctx.guild, member=ctx.author, channel=ctx.channel))
+        actions = {}
+        await ctx.send(**tag_message(*tag, guild=ctx.guild, member=ctx.author, channel=ctx.channel,
+                                     args=args[:1000], actions=actions))
+        if ctx.interaction is None:  # there is no message to react to after a slash command
+            try:
+                for emoji in actions.get("react", []):
+                    await ctx.message.add_reaction(emoji)
+                if actions.get("delete"):
+                    await ctx.message.delete()
+            except discord.HTTPException:  # unknown emoji or missing permission
+                pass
 
     @tag.command(name="list", **meta("tag list"))
     @commands.guild_only()

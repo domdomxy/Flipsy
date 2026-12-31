@@ -10,7 +10,7 @@ from collections import defaultdict
 
 import discord
 
-from core.ui import build_embed
+from core.ui import build_embed, notice
 
 from .message import ticket_embed
 
@@ -142,9 +142,10 @@ class TicketService:
         if opener and opener.id != member.id:
             note = f"Your ticket #{ticket['number']:04d} in **{channel.guild.name}** has been closed."
             try:
-                await opener.send(note + (f"\nReason: {reason[:500]}" if reason else "")
-                                  + "\nIf you still need help, you can open a new one.",
-                                  allowed_mentions=discord.AllowedMentions.none())
+                embed = notice(note, "info", "\U0001F512 Ticket closed", "If you still need help, you can open a new one.")
+                if reason:
+                    embed.add_field(name="Reason", value=reason[:500], inline=False)
+                await opener.send(embed=embed)
             except discord.HTTPException:  # their DMs are closed
                 pass
         return "Ticket closed."

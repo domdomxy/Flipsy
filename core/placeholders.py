@@ -1,36 +1,38 @@
 """{server}, {user} and the other variables staff can type into messages and embeds."""
-import re
-
 import discord
 
-PATTERN = re.compile(r"\{([a-z]+(?:\.[a-z]+)?)\}")
+from core.tagscript import Script
+
 
 
 def words(guild, member=None, channel=None, role=None, mentions=True):
     """What each variable stands for here. A variable with no value here is left as typed."""
     found = {}
     if guild:
-        found["server"] = guild.name
+        found["server"] = found["server.name"] = guild.name
+        found["server.id"] = str(getattr(guild, "id", ""))
         count = getattr(guild, "member_count", None)
         if count:
-            found["membercount"] = str(count)
+            found["membercount"] = found["server.members"] = str(count)
     if member:
         name = member.display_name
         found["user"] = found["user.mention"] = member.mention if mentions else name
         found["username"] = found["user.name"] = name
+        found["user.id"] = str(getattr(member, "id", ""))
         top = getattr(member, "top_role", None)
         if role is None and top is not None and not top.is_default():
             role = top
     if channel:
         found["channel"] = channel.mention if mentions else f"#{channel.name}"
+        found["channel.name"] = channel.name
     if role:
         found["role"] = role.mention if mentions else f"@{role.name}"
     return found
 
 
 def fill(text, found):
-    """One pass, so a value that itself contains a variable stays as it is."""
-    return PATTERN.sub(lambda m: found.get(m[1], m[0]), text)
+    """Run the TagScript in the text. A value that contains a block stays as it is."""
+    return Script(found).run(text)
 
 
 def fill_embed(embed, guild, member=None, channel=None, role=None):

@@ -16,7 +16,7 @@ PRIVATE_COMMANDS = {
     "status",
     "clear", "snipe clear",
     "economyrules", "cooldowns", "reminders", "gift", "take",
-    "tz set", "tz remove",
+    "timezone set", "timezone remove",
     "pot guide", "pot pantry", "pot book",
     
     "levels enable", "levels disable", "levelreward add", "levelreward remove",

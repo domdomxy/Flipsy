@@ -11,7 +11,7 @@ from discord.ext import commands
 
 from core.durations import format_duration, parse_duration
 from core.spamstore import SpamStore
-from core.ui import reply
+from core.ui import notice, reply
 
 from ..catalog import meta
 from .log_embeds import spam_log
@@ -121,7 +121,7 @@ class AntiSpam(commands.Cog):
         await delete(messages)
         try:
             await message.channel.send(
-                f"{member.mention}, please don't spam. Reason: {reason.lower()}.", delete_after=8,
+                member.mention, embed=notice(f"Please don't spam. Reason: {reason.lower()}.", "warning"), delete_after=8,
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[member]))
         except discord.HTTPException as error:
             logger.warning(f"Anti-spam could not post a warning: {error}")

@@ -9,7 +9,7 @@ from discord.ext import commands, tasks
 from core.blacklist import allow_interaction
 from core.durations import format_duration, parse_duration
 from core.reminderstore import ReminderStore
-from core.ui import reply
+from core.ui import notice, reply
 
 from ..catalog import meta
 
@@ -105,23 +105,24 @@ class Remind(commands.Cog):
 
     async def send(self, user_id, channel_id, text, dm=False):
         """By DM or in the channel it was set in, using the other if that's no longer possible."""
-        message = f"<@{user_id}> \u23F0 Reminder: {text}"
+        ping, embed = f"<@{user_id}>", notice(text[:4000], "brand", "\u23F0 Reminder")
         only_them = discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(user_id)])
         channel = self.bot.get_channel(channel_id)
         if channel and not dm:
             try:
-                await channel.send(message, allowed_mentions=only_them)
+                await channel.send(ping, embed=embed, allowed_mentions=only_them)
                 return
             except (discord.Forbidden, discord.NotFound):
                 pass
         try:
             user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-            await user.send(message, allowed_mentions=only_them)
+            await user.send(embed=embed)
         except discord.Forbidden:
             if not (dm and channel):
                 raise
             # They asked for privacy, so hide the text behind a spoiler.
-            await channel.send(f"<@{user_id}> \u23F0 I couldn't DM you. Your reminder: ||{text.replace('|', '')}||",
+            hidden = notice(f"||{text.replace('|', '')[:4000]}||", "brand", "\u23F0 Reminder", "I couldn't DM you, so it's hidden here.")
+            await channel.send(ping, embed=hidden,
                                allowed_mentions=only_them)
 
     @tasks.loop(seconds=10)

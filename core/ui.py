@@ -17,6 +17,18 @@ def bot_name(bot, guild=None):
     return bot.user.display_name if bot.user else "Bot"
 
 
+ICONS = {"success": "\u2705", "error": "\u274C", "warning": "\u26A0\uFE0F"}
+
+
+def notice(text, kind="info", title=None, note=None):
+    """A small embed for a short message. `note` is a quiet line under it."""
+    if title is None and kind in ICONS:
+        text = f"{ICONS[kind]} {text}"
+    if note:
+        text = f"{text}\n-# {note}"
+    return discord.Embed(title=title, description=text, color=COLORS[kind])
+
+
 def build_embed(bot, guild, title, description, kind="info"):
     """The one look for the bot's embeds. Use this when there is no command context.
 
@@ -31,16 +43,14 @@ def make_embed(ctx, title, description, kind="info"):
 
 
 async def reply(ctx, title, description, kind="info", **send_options):
-    """Answer a command: short notices as plain text, anything longer as a branded embed.
+    """Answer a command with an embed: compact for a short notice, titled for anything longer.
 
-    The title only shows on embeds, so a short description must make sense without it.
+    The title only shows on the longer ones, so a short description must make sense without it.
     """
     if kind in ("warning", "error"):  # nobody else needs to see a mistake
         send_options.setdefault("ephemeral", True)
     if kind != "brand" and description.count("\n") <= 1:
-        # Plain text could ping the people and roles it mentions, or preview links.
-        send_options.setdefault("allowed_mentions", discord.AllowedMentions.none())
-        send_options.setdefault("suppress_embeds", True)
-        await ctx.send(description, **send_options)
-        return
-    await ctx.send(embed=make_embed(ctx, title, description, kind), **send_options)
+        embed = notice(description, kind)
+    else:
+        embed = make_embed(ctx, title, description, kind)
+    await ctx.send(embed=embed, **send_options)

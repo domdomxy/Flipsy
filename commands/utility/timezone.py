@@ -125,20 +125,20 @@ class Timezone(commands.Cog):
         if not rows:
             prefix = self.bot.prefixes.get(ctx.guild)
             await reply(ctx, "No time zone set",
-                        f"{member.mention} hasn't set one. Use `{prefix}tz set <city>` to set yours.", "warning")
+                        f"{member.mention} hasn't set one. Use `{prefix}timezone set <city>` to set yours.", "warning")
             return
         location, zone = rows[0]
         await ctx.defer(ephemeral=True)
         await ctx.send(file=await create_member_card(member, location, zone, now_in(zone)))
 
-    @commands.hybrid_group(name="tz", fallback="show",
-                           invoke_without_command=True, **meta("tz"))
+    @commands.hybrid_group(name="timezone", fallback="show",
+                           invoke_without_command=True, **meta("timezone"))
     @commands.guild_only()
     @app_commands.describe(member="Member to look up (defaults to you)")
     async def tz(self, ctx, member: discord.Member = None):
         await self.show(ctx, member)
 
-    @tz.command(name="set", **meta("tz set"))
+    @tz.command(name="set", **meta("timezone set"))
     @commands.guild_only()
     @commands.cooldown(1, 5, commands.BucketType.user)
     @app_commands.describe(location="City (e.g. Tunis or Paris, France) or zone (e.g. Africa/Tunis)")
@@ -162,7 +162,7 @@ class Timezone(commands.Cog):
         card = await create_member_card(ctx.author, name, zone, now_in(zone))
         await ctx.send("Saved. Members of this server can now see this.", file=card)
 
-    @tz.command(name="remove", **meta("tz remove"))
+    @tz.command(name="remove", **meta("timezone remove"))
     @commands.guild_only()
     async def tz_remove(self, ctx):
         _, removed = run("DELETE FROM timezones WHERE guild_id = ? AND user_id = ?",
@@ -172,7 +172,7 @@ class Timezone(commands.Cog):
         else:
             await reply(ctx, "Nothing to remove", "You haven't set a time zone.", "warning")
 
-    @tz.command(name="list", **meta("tz list"))
+    @tz.command(name="list", **meta("timezone list"))
     @commands.guild_only()
     async def tz_list(self, ctx):
         rows, _ = run("SELECT user_id, location, zone FROM timezones WHERE guild_id = ?", ctx.guild.id)
