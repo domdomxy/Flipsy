@@ -119,7 +119,7 @@ COMMANDS = {
     "timezone": _entry("utility", "Show a member's location, time zone and local time.",
                  "[@member] | set <city> | remove | list",
                  examples=["{prefix}timezone @member", "{prefix}timezone set Tunis", "{prefix}timezone list"],
-                 aliases=["timezone"]),
+                 aliases=["tz"]),
     "timezone set": _entry("utility", "Set your location and time zone.",
                      "<city or zone>", examples=["{prefix}timezone set Paris, France"]),
     "timezone remove": _entry("utility", "Delete your saved location and time zone.",
