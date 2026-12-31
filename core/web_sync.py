@@ -160,7 +160,8 @@ class WebSync:
                         "posted": str((store.panel_location(guild.id, slot) or [""])[0])}
                        for slot in store.panel_slots(guild.id)],
             "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
-            "roles": [{"id": str(r.id), "name": r.name} for r in reversed(guild.roles)
+            "roles": [{"id": str(r.id), "name": r.name, "color": f"#{r.color.value:06x}" if r.color.value else ""}
+                      for r in reversed(guild.roles)
                       if not (r.is_default() or r.managed)],
             "desk": self.desk(guild),
         }
@@ -363,7 +364,7 @@ class WebSync:
             return web_moderation.save(self.bot, guild, kind, text)
         elif kind in ("greeting_save", "greeting_delete"):
             return self.change_greeting(guild, kind, text)
-        elif kind in ("follow_add", "follow_remove"):
+        elif kind in ("follow_add", "follow_edit", "follow_remove"):
             follows = self.bot.get_cog("Follows")
             if follows is None:
                 return "Following accounts is unavailable right now."
@@ -372,7 +373,8 @@ class WebSync:
                 return None
             return await follows.add(guild, text.get("platform"), text.get("account", "")[:300],
                                      guild.get_channel(int(text.get("channel") or 0)),
-                                     guild.get_role(int(text.get("role") or 0)))
+                                     guild.get_role(int(text.get("role") or 0)),
+                                     int(text.get("id") or 0) if kind == "follow_edit" else None)
         elif kind == "desk_save":
             return await self.change_desk(guild, text)
         elif kind == "category_toggle":

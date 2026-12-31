@@ -40,6 +40,10 @@ class FollowStore:
         self.run("INSERT INTO follows (guild_id, platform, account, channel_id, role_id, seen) VALUES (?,?,?,?,?,?)",
                  (guild_id, platform, account, channel_id, role_id, json.dumps(seen)))
 
+    def change(self, follow_id, account, channel_id, role_id, seen):
+        self.run("UPDATE follows SET account=?, channel_id=?, role_id=?, seen=? WHERE id=?",
+                 (account, channel_id, role_id, json.dumps(seen[-60:]), follow_id))
+
     def remove(self, guild_id, follow_id):
         found = any(f["id"] == follow_id for f in self.all(guild_id))
         self.run("DELETE FROM follows WHERE guild_id=? AND id=?", (guild_id, follow_id))

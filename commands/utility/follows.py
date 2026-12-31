@@ -56,8 +56,14 @@ class Follows(commands.Cog):
     async def cog_unload(self):
         self.check.cancel()
 
-    async def add(self, guild, platform, text, channel, role):
-        """Follow an account. Returns why it was refused, or None."""
+    async def add(self, guild, platform, text, channel, role, follow_id=None):
+        """Follow an account, or change follow_id. Returns why it was refused, or None."""
+        old = None
+        if follow_id is not None:
+            old = next((f for f in self.store.all(guild.id) if f["id"] == follow_id), None)
+            if old is None:
+                return "That follow no longer exists."
+            platform = old["platform"]
         if platform not in PLATFORMS:
             return "That platform can't be followed."
         if channel is None:
@@ -67,8 +73,12 @@ class Follows(commands.Cog):
             return f"Flipsy needs to view, send and embed links in #{channel.name}."
         if role and (role.is_default() or not (role.mentionable or allowed.mention_everyone)):
             return "Flipsy can't mention that role. Make it mentionable first."
-        if len(self.store.all(guild.id)) >= MAX_FOLLOWS:
+        if old is None and len(self.store.all(guild.id)) >= MAX_FOLLOWS:
             return f"A server can follow up to {MAX_FOLLOWS} accounts."
+        role_id = role.id if role else 0
+        if old and text.strip() == old["account"]:  # same account: keep what was already announced
+            self.store.change(follow_id, old["account"], channel.id, role_id, json.loads(old["seen"]))
+            return None
         try:
             async with new_session() as session:
                 account = await resolve(session, platform, text)
@@ -80,7 +90,11 @@ class Follows(commands.Cog):
             logger.warning("Could not follow %s %r", platform, text, exc_info=True)
             return "That account can't be read. Check the name and try again."
         # posts that already exist are not announced
-        self.store.add(guild.id, platform, account, channel.id, role.id if role else 0, [p["id"] for p in posts])
+        seen = [p["id"] for p in posts]
+        if old:
+            self.store.change(follow_id, account, channel.id, role_id, seen)
+        else:
+            self.store.add(guild.id, platform, account, channel.id, role_id, seen)
 
     def listing(self, guild_id):
         return [{"id": f["id"], "platform": f["platform"], "account": f["account"],
