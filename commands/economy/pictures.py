@@ -36,6 +36,12 @@ PICTURES = {
     "deepfield": ("Hubble ultra deep field high rez edit1.jpg", 0.5),
 }
 _failed = {}  # key -> when the download last failed
+CUSTOM = {}  # staff uploads already on disk: key -> version, filled by custom_items.load
+
+
+def focus(key):
+    """Which part of the picture to keep when cropping. Uploads were already cropped."""
+    return PICTURES.get(key, ("", 0.5))[1]
 
 
 def _name(key):

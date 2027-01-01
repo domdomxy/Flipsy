@@ -221,13 +221,12 @@ class WebSync:
             if not staff:
                 message = "That is not allowed."
             elif action["type"] == "item_save":
-                message = custom_items.save(action["data"], by)
+                message = await self.save_item(action["data"], by)
             else:
                 change = custom_items.change_sale if action["type"] == "item_sale" else custom_items.delete
                 message = change(action["data"])
             await self.publish("shop:items", custom_items.listing())
             await self.publish("cosmetics", web_cosmetics.catalog())
-            await self.publish("shop:items", custom_items.listing())
             await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] == "zone":  # about the person, not a server
@@ -279,6 +278,19 @@ class WebSync:
         except discord.HTTPException as error:
             problem = f"Discord refused the change: {error.text}"
         await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
+
+    async def save_item(self, data, by):
+        """A picture is too big for the queue, so the website leaves it under its own key."""
+        upload = str(data.get("upload") or "")
+        if not upload:
+            return custom_items.save(data, by)
+        key = f"shopupload:{upload}"
+        picture = re.fullmatch(r"[0-9a-f-]{36}", upload) and await self.bot.prefixes._remote("GET", key)
+        if not picture:
+            return "The picture didn't arrive. Choose it again."
+        message = custom_items.save(data, by, upload=picture)
+        await self.bot.prefixes._remote("DEL", key)
+        return message
 
     def desk(self, guild):
         row = self.tickets.store.settings(guild.id)

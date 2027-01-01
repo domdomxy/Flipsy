@@ -51,4 +51,5 @@ class ShopPageTests(unittest.TestCase):
                         return seen
                     view.page += 1
 
-        self.assertEqual(asyncio.run(run()), list(shop.cosmetics.BACKGROUNDS))
+        self.assertEqual(asyncio.run(run()),
+                         sorted(shop.cosmetics.BACKGROUNDS, key=lambda key: shop.cosmetics.BACKGROUNDS[key][2]))

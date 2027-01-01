@@ -1,9 +1,14 @@
+import base64
+import io
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from commands.economy import cosmetics, custom_items
+from PIL import Image
+
+from commands.economy import cosmetics, custom_items, pictures
 from commands.economy.item_ids import CODES
 from commands.economy.store import EconomyError, Wallets
 
@@ -70,3 +75,36 @@ class ScheduleTests(unittest.TestCase):
             self.assertTrue(cosmetics.on_sale("weapons", "bow") and cosmetics.is_new("weapons", "bow"))
         finally:
             cosmetics.SALES.clear()
+
+class PictureTests(unittest.TestCase):
+    def upload(self, size=(900, 600)):
+        buffer = io.BytesIO()
+        Image.new("RGB", size, (200, 40, 40)).save(buffer, "JPEG")
+        return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+    def test_a_picture_can_be_added_kept_and_removed(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(pictures, "FOLDER", Path(folder) / "art"):
+            items = Path(folder) / "i.db"
+            form = {"kind": "backgrounds", "name": "Red Wall", "about": "A test", "price": "50", "look": "image",
+                    "color1": "#112233", "color2": "#445566", "pattern": "dots"}
+            try:
+                self.assertIn("Choose a picture", custom_items.save(form, 1, items))
+                self.assertIn("couldn't be read", custom_items.save(form, 1, items, "data:image/jpeg;base64,AAAA"))
+                self.assertEqual(custom_items.save(form, 1, items, self.upload()), "Saved Red Wall.")
+                with Image.open(pictures.path("x1")) as saved:
+                    self.assertEqual(saved.size, (1200, 352))
+                self.assertEqual(cosmetics.BACKGROUNDS["x1"][4], "image")
+                pictures.path("x1").unlink()  # a lost download folder is rebuilt from the database
+                custom_items.load(items)
+                self.assertTrue(pictures.path("x1").exists())
+                custom_items.save({**form, "id": "1", "price": "60"}, 1, items)  # no new upload
+                self.assertTrue(pictures.path("x1").exists())
+                custom_items.save({**form, "id": "1", "look": "colors", "pattern": "image"}, 1, items)
+                self.assertFalse(pictures.path("x1").exists())
+                self.assertEqual(cosmetics.BACKGROUNDS["x1"][4], "none")
+            finally:
+                cosmetics.BACKGROUNDS.pop("x1", None)
+                CODES.pop(("backgrounds", "x1"), None)
+                custom_items.item_ids.IDS.pop("cb1", None)
+                pictures.CUSTOM.clear()
+                cosmetics.SALES.clear()

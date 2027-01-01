@@ -111,7 +111,7 @@ class Canvas:
             try:
                 with Image.open(pictures.path(bg_key)) as source:
                     picture = ImageOps.fit(source.convert("RGBA"), (w, h), Image.Resampling.LANCZOS,
-                                           centering=(0.5, pictures.PICTURES[bg_key][1]))
+                                           centering=(0.5, pictures.focus(bg_key)))
             except OSError:  # not downloaded: keep the gradient
                 pass
         for y in range(h):

@@ -1,15 +1,22 @@
 """Shop items that staff add from the website, merged into the built-in catalogs."""
+import base64
+import hashlib
+import io
 import re
 import sqlite3
 import time
 from contextlib import closing
 
+from PIL import Image, ImageOps
+
 from core.config import ECONOMY_DATABASE
 
-from . import cosmetics, item_ids
+from . import cosmetics, item_ids, pictures
 
 PATTERNS = ("none", "dots", "grid", "waves", "noodles", "naruto", "bowls", "stars")
 KINDS = {"backgrounds": "cb", "collectibles": "ci"}  # kind: ID prefix
+SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512)}  # the website crops to these shapes
+UPLOAD_LIMIT = 400_000  # characters of the data URL the website sends
 
 
 def _run(path, query, *values):
@@ -20,6 +27,10 @@ def _run(path, query, *values):
                 db.execute("ALTER TABLE shop_sales ADD COLUMN starts REAL")
             db.execute("CREATE TABLE IF NOT EXISTS shop_items (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, "
                        "about TEXT, price INTEGER, color1 TEXT, color2 TEXT, pattern TEXT, hidden INTEGER, author INTEGER)")
+            columns = [column[1] for column in db.execute("PRAGMA table_info(shop_items)")]
+            for name, kind in (("image", "BLOB"), ("picture", "TEXT")):  # the upload, and its version
+                if name not in columns:
+                    db.execute(f"ALTER TABLE shop_items ADD COLUMN {name} {kind}")
             return db.execute(query, values).fetchall()
 
 
@@ -28,8 +39,52 @@ def rgb(color):
 
 
 def rows(path=None):
-    keys = ("id", "kind", "name", "about", "price", "color1", "color2", "pattern", "hidden")
+    keys = ("id", "kind", "name", "about", "price", "color1", "color2", "pattern", "hidden", "picture")
     return [dict(zip(keys, row)) for row in _run(path, f"SELECT {', '.join(keys)} FROM shop_items ORDER BY id")]
+
+
+def read_picture(text, kind):
+    """The website's cropped picture as a clean JPEG of the right size, or None if it isn't one."""
+    found = re.fullmatch(r"data:image/jpeg;base64,([A-Za-z0-9+/]+={0,2})", str(text))
+    if not found or len(text) > UPLOAD_LIMIT:
+        return None
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(found[1])), formats=("JPEG",)) as source:
+            if source.width * source.height > 4_000_000:
+                return None
+            output = io.BytesIO()
+            ImageOps.fit(source.convert("RGB"), SIZES[kind], Image.Resampling.LANCZOS).save(output, "JPEG", quality=90)
+    except (OSError, ValueError):
+        return None
+    return output.getvalue()
+
+
+def _unpack(item, path):
+    """Keep the item's picture on disk, where the card drawing looks for it."""
+    key, version = f"x{item['id']}", item["picture"]
+    if not version:
+        if pictures.CUSTOM.pop(key, None):
+            pictures.path(key).unlink(missing_ok=True)
+        return
+    if pictures.CUSTOM.get(key) == version and pictures.path(key).exists():
+        return
+    pictures.FOLDER.mkdir(parents=True, exist_ok=True)
+    part = pictures.path(key).with_suffix(".part")
+    part.write_bytes(_run(path, "SELECT image FROM shop_items WHERE id = ?", item["id"])[0][0])
+    part.replace(pictures.path(key))
+    pictures.CUSTOM[key] = version
+
+
+def _thumb(key):
+    """A small copy for the staff page."""
+    try:
+        with Image.open(pictures.path(key)) as source:
+            source.thumbnail((320, 320))
+            output = io.BytesIO()
+            source.save(output, "WEBP", quality=80)
+    except OSError:
+        return None
+    return "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode()
 
 
 def load(path=None):
@@ -50,6 +105,7 @@ def load(path=None):
         if kind == "backgrounds":
             entry += ((rgb(item["color1"]), rgb(item["color2"])), item["pattern"])
         catalog[key] = entry
+        _unpack(item, path)
         item_ids.IDS[code] = (kind, key)
         item_ids.CODES[kind, key] = code
     cosmetics.SALES.clear()
@@ -138,22 +194,30 @@ def listing():
         entry = {"kind": kind, "key": key, "name": name_of(kind, key), "about": about, "price": price,
                  "starts": starts, "until": until, "starter": (kind, key) in cosmetics.STARTERS}
         if (kind, key) in custom:
-            entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern")})
+            entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern", "picture")})
+            if kind == "collectibles" and key in pictures.CUSTOM:
+                entry["thumb"] = _thumb(key)
         result.append(entry)
     return result
 
 
-def save(data, author, path=None):
-    """Create or update an item from the website form. Returns the message to show."""
+def save(data, author, path=None, upload=None):
+    """Create or update an item from the website form. Returns the message to show.
+
+    data["look"]: "image" for a picture, "colors" for a painted background, "none" for no picture.
+    upload: a new picture as a data URL. Without one, an item keeps the picture it has.
+    """
     kind, name = data.get("kind"), " ".join(str(data.get("name", "")).split())
     about, price = " ".join(str(data.get("about", "")).split()), str(data.get("price", ""))
     colors = [str(data.get(field) or "#222327").lower() for field in ("color1", "color2")]
     pattern = data.get("pattern") or "none"
-    item_id = str(data.get("id", ""))
+    item_id, look = str(data.get("id", "")), data.get("look")
     if kind not in KINDS or not 2 <= len(name) <= 40 or not 1 <= len(about) <= 100:
         return "Use a name of 2 to 40 characters and a description of up to 100."
     if not price.isdigit() or not 1 <= int(price) <= 10_000_000:
         return "Use a price between 1 and 10,000,000."
+    if pattern == "image":  # an item that had a picture is switching back to colours
+        pattern = "none"
     if pattern not in PATTERNS or not all(re.fullmatch("#[0-9a-f]{6}", color) for color in colors):
         return "That design isn't valid."
     taken = {entry[0].lower(): key for key, entry in cosmetics.KINDS[kind][0].items()}
@@ -165,10 +229,22 @@ def save(data, author, path=None):
         return problem
     if not item_id and starts is None:
         starts = int(time.time())  # a new item is released as it is added
+    old = None
+    if item_id:
+        found = item_id.isdigit() and _run(
+            path, "SELECT picture FROM shop_items WHERE id = ? AND kind = ? AND hidden != 2", int(item_id), kind)
+        if not found:
+            return "That item was not found."
+        old = found[0][0]
+    image = read_picture(upload, kind) if upload else None
+    if upload and image is None:
+        return "That picture couldn't be read. Use a PNG, JPEG or WebP image."
+    if look == "image":
+        if not image and not old:
+            return "Choose a picture first."
+        pattern = "image"
     values = (name, about, int(price), *colors, pattern, 0)
     if item_id:
-        if not item_id.isdigit() or not _run(path, "SELECT 1 FROM shop_items WHERE id = ? AND kind = ? AND hidden != 2", int(item_id), kind):
-            return "That item was not found."
         _run(path, "UPDATE shop_items SET name=?, about=?, price=?, color1=?, color2=?, pattern=?, hidden=? WHERE id=?",
              *values, int(item_id))
     else:
@@ -176,6 +252,11 @@ def save(data, author, path=None):
                    "VALUES (?,?,?,?,?,?,?,?,?)", *values, kind, author)
     if not item_id:
         item_id = _run(path, "SELECT MAX(id) FROM shop_items")[0][0]
+    if image:
+        _run(path, "UPDATE shop_items SET image=?, picture=? WHERE id=?",
+             image, hashlib.sha1(image).hexdigest()[:12], int(item_id))
+    elif look in ("colors", "none"):
+        _run(path, "UPDATE shop_items SET image=NULL, picture=NULL WHERE id=?", int(item_id))
     set_sale(kind, f"x{item_id}", until, path, starts)
     load(path)
     return f"Saved {name}."

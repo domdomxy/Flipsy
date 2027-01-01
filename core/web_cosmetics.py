@@ -18,13 +18,15 @@ from commands.levels.progression import calculate_level, progress_for
 from core.gates import SERVER, command_keys, is_enabled
 
 
-@lru_cache(maxsize=1)
-def catalog():
-    def art(key):
-        buffer = BytesIO()
-        frames.decoration(key, 96).save(buffer, "PNG")
-        return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+@lru_cache
+def _frame_art(key):
+    buffer = BytesIO()
+    frames.decoration(key, 96).save(buffer, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
+
+def catalog():
+    # not cached: staff add and change items while the bot runs
     result = {}
     for kind, (items, *_) in cosmetics.KINDS.items():
         result[kind] = []
@@ -34,7 +36,7 @@ def catalog():
             if kind == "backgrounds":
                 entry["colors"] = item[3]
             if kind == "frames" and key in frames.DESIGNS:
-                entry["image"], entry["span"] = art(key), frames.SPAN  # size next to the avatar
+                entry["image"], entry["span"] = _frame_art(key), frames.SPAN  # size next to the avatar
             elif key in pictures.PICTURES:
                 page = pictures.page_url(key)
                 entry["image"] = page.replace("/wiki/File:", "/wiki/Special:FilePath/") + "?width=480"
@@ -67,13 +69,14 @@ async def card_art():
     face.save(avatar, "PNG")
     changed = False
     for key, entry in list(cosmetics.BACKGROUNDS.items()):
-        if key in _ART and _ART[key][0] == entry:
+        drawn = (entry, pictures.CUSTOM.get(key))  # a new upload draws again
+        if key in _ART and _ART[key][0] == drawn:
             continue
         try:
             await pictures.ensure(key)
             if key in pictures.PICTURES and not os.path.exists(pictures.path(key)):
                 continue  # picture not downloaded yet: try again next round
-            _ART[key] = entry, await asyncio.to_thread(_thumbnail, key, avatar.getvalue())
+            _ART[key] = drawn, await asyncio.to_thread(_thumbnail, key, avatar.getvalue())
             changed = True
         except Exception:  # one card that won't draw must not stop the others
             logger.warning("Could not draw the %s card", key, exc_info=True)
