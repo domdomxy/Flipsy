@@ -33,3 +33,9 @@ class TagScriptTests(unittest.TestCase):
                        "options": {"above": "{user}"}}, member)
         self.assertIsInstance(sent["embed"], discord.Embed)
         self.assertEqual((sent["content"], sent["embed"].title), ("<@1>", "Home"))
+
+    def test_time_blocks(self):
+        run = lambda text: Script({}).run(text)
+        self.assertEqual(run("{date:0} {timestamp(R):60}"), "<t:0:f> <t:60:R>")
+        self.assertRegex(run("{timestamp(now)} {currenttime} {unix}"), r"^<t:\d+:f> \d+ \d+$")
+        self.assertEqual(run("{=(date):mine}{date}"), "mine")

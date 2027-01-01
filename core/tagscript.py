@@ -178,8 +178,18 @@ class Script:
         found = self.variable(name, parameter, value)
         if found is not None:
             return found
+        if name in ("date", "timestamp"):  # Discord shows these in the reader's own time
+            style = (parameter or "").strip()
+            style = "f" if style.lower() in ("", "now") else style
+            if style not in ("t", "T", "d", "D", "f", "F", "R"):
+                return None
+            when = (value or "").strip()
+            try:
+                return f"<t:{int(moment('' if when.lower() == 'now' else when).timestamp())}:{style}>"
+            except (ValueError, OverflowError, OSError):
+                return ""
         if value is None and parameter is None:
-            if name == "unix":
+            if name in ("unix", "currenttime"):
                 return str(int(time.time()))
             if name == "delete" and self.actions is not None:
                 self.actions["delete"] = True
