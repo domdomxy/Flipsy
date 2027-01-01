@@ -15,8 +15,8 @@ from core.config import ECONOMY_DATABASE
 from . import cosmetics, item_ids, pictures
 
 PATTERNS = ("none", "dots", "grid", "waves", "noodles", "naruto", "bowls", "stars")
-KINDS = {"backgrounds": "cb", "collectibles": "ci", "weapons": "cw"}  # kind: ID prefix
-SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512), "weapons": (800, 340)}  # the website crops to these shapes
+KINDS = {"backgrounds": "cb", "collectibles": "ci", "weapons": "cw", "kitchen": "ck"}  # kind: ID prefix
+SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512), "weapons": (800, 340), "kitchen": (800, 1020)}  # tools: three level cards, stacked  # the website crops to these shapes
 UPLOAD_LIMIT = 400_000  # characters of the data URL the website sends
 
 
@@ -55,6 +55,29 @@ def _arm(key, item):
     games.WEAPONS[key] = (item["price"], shots, accuracy / 100, bool(spread))
     games.DURABILITY[key], games.WEAPON_LEVELS[key] = lasts, level
     games.WEAPON_NOTES[key] = item["about"]
+
+
+def _tool(key, item):
+    from . import kitchen
+    effect, second, third, uses, level = json.loads(item["stats"])
+    kitchen.UPGRADES[key] = (item["name"], item["about"], (item["price"], second, third))
+    kitchen.TOOL_USES[key] = (uses, uses * 5 // 3, uses * 8 // 3)
+    kitchen.UPGRADE_LEVELS[key], kitchen.EFFECTS[key] = level, effect
+    if effect == "bag":
+        kitchen.TOOL_UNIT[key] = "deliveries"
+    elif key not in kitchen.COOKING_TOOLS:
+        kitchen.COOKING_TOOLS += (key,)
+
+
+def tool_stats(data):
+    """[effect, level 2 price, level 3 price, uses at level 1, level needed], or None."""
+    effect = data.get("effect")
+    values = [str(data.get(name) or 0) for name in ("price2", "price3", "uses", "level")]
+    limits = ((1, 10_000_000), (1, 10_000_000), (1, 1000), (0, 100))
+    if effect in ("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm") and all(
+            v.isdigit() and low <= int(v) <= high for v, (low, high) in zip(values, limits)):
+        return [effect, *map(int, values)]
+    return None
 
 
 def weapon_stats(data):
@@ -128,6 +151,9 @@ def load(path=None):
         _unpack(item, path)
         if kind == "weapons":
             _arm(key, item)
+            continue
+        if kind == "kitchen":
+            _tool(key, item)
             continue
         catalog = cosmetics.KINDS[kind][0]
         entry = (item["name"], item["about"], item["price"])
@@ -221,7 +247,7 @@ def listing():
                  "starts": starts, "until": until, "starter": (kind, key) in cosmetics.STARTERS}
         if (kind, key) in custom:
             entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern", "picture")})
-            if kind == "weapons":
+            if kind in ("weapons", "kitchen"):
                 entry["stats"] = json.loads(custom[kind, key]["stats"])
             picture = f"x{custom[kind, key]['id']}"
             if kind != "backgrounds" and picture in pictures.CUSTOM:
@@ -260,6 +286,13 @@ def save(data, author, path=None, upload=None):
             name = old_name[0][0]  # owners hold it by name, so it stays
         taken = {} if old_name else {key: key for key in games.WEAPONS}
         key = name.lower()
+    elif kind == "kitchen":
+        from . import kitchen
+        stats = tool_stats(data)
+        if not stats:
+            return "Keep the tool's numbers in range."
+        taken = {tool[0].lower(): tool_key for tool_key, tool in kitchen.UPGRADES.items()}
+        key = f"x{item_id}"
     else:
         taken = {entry[0].lower(): key for key, entry in cosmetics.KINDS[kind][0].items()}
         key = f"x{item_id}"

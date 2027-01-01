@@ -121,7 +121,7 @@ class Wallets:
             goal = kitchen.GOAL_BONUS if count == kitchen.GOAL_COOKS else 0
             wallet["balance"] += goal
             wallet["balance"] += pay + bonus
-            xp_mult = 1 + 0.2 * wallet["upgrades"].get("wok", 0)
+            xp_mult = 1 + 0.2 * kitchen.power(wallet["upgrades"], "wok")
             ranks.gain(wallet, ranks.COOK_XP, multiplier=xp_mult)
             next_at = now + kitchen.cook_wait(wallet["upgrades"])
             broken = kitchen.wear(wallet, kitchen.COOKING_TOOLS)
@@ -138,11 +138,11 @@ class Wallets:
                 raise EconomyError(f"Your scooter needs a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
             econ_level = ranks.level_of(wallet["xp"])
             place, pay = kitchen.deliver_place(econ_level, rng, chosen=wallet.get("deliver_place"))
-            pay = round(pay * (1 + 0.10 * wallet["upgrades"].get("bag", 0)))
+            pay = round(pay * (1 + 0.10 * kitchen.power(wallet["upgrades"], "bag")))
             wallet["delivered_at"], wallet["delivered_to"] = now, place
             wallet["balance"] += pay
             ranks.gain(wallet, ranks.DELIVER_XP)
-            kitchen.wear(wallet, ("bag",))
+            kitchen.wear(wallet, ("bag", *(k for k, e in kitchen.EFFECTS.items() if e == "bag")))
             return pay, wallet["balance"], place
         return self._change(guild_id, user_id, action)
 

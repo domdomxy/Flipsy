@@ -127,23 +127,23 @@ def coins(amount):
 
 
 def cook_wait(levels):
-    return round(COOK_WAIT * (1 - 0.13 * levels.get("stove", 0)))
+    return round(COOK_WAIT * (1 - 0.13 * power(levels, "stove")))
 
 
 def cook(levels, rng=random, level=0, kitchen_name=None):
     """(dish, rarity, pay) for one go at the stove."""
     available = {name: kind for name, kind in DISHES.items() if DISH_LEVELS.get(name, 0) <= level}
     available_rarities = [r for r in RARITIES if any(kind == r for kind in available.values())]
-    boost = 1 + 0.35 * levels.get("chopsticks", 0)
+    boost = 1 + 0.35 * power(levels, "chopsticks")
     weights = [RARITIES[name][0] if name == "Common" else RARITIES[name][0] * boost
                for name in available_rarities]
     rarity = rng.choices(available_rarities, weights)[0]
     dish = rng.choice([name for name, kind in available.items() if kind == rarity])
     _, low, high, _ = RARITIES[rarity]
     _, kitchen_mult = kitchen_for(level, kitchen_name)
-    pay = round(rng.randint(low, high) * (1 + 0.15 * levels.get("pot", 0))
-                * (1 + 0.10 * levels.get("knife", 0)) * kitchen_mult)
-    if levels.get("charm") and rng.random() < 0.04 * levels["charm"]:
+    pay = round(rng.randint(low, high) * (1 + 0.15 * power(levels, "pot"))
+                * (1 + 0.10 * power(levels, "knife")) * kitchen_mult)
+    if rng.random() < 0.04 * power(levels, "charm"):
         pay *= 2
     return dish, rarity, pay
 
@@ -173,3 +173,11 @@ def daily_reward(last_claim, streak, now):
     if streak % 7 == 0:
         reward += WEEK_BONUS
     return streak, reward
+
+
+EFFECTS = {}  # staff tool: the built-in tool whose effect it adds to
+
+
+def power(levels, base):
+    """A built-in tool's level, plus every staff tool with the same effect."""
+    return levels.get(base, 0) + sum(levels.get(key, 0) for key, effect in EFFECTS.items() if effect == base)
