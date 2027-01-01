@@ -87,6 +87,12 @@ def on_sale(category, key):
     return (starts is None or starts <= time.time()) and (until is None or until > time.time())
 
 
+def is_featured(category, key):
+    """New or limited-time items are listed first, so they aren't lost at the end."""
+    until = SALES.get((category, key), (None, None))[1]
+    return on_sale(category, key) and (until is not None or is_new(category, key))
+
+
 def is_new(category, key):
     starts = SALES.get((category, key), (None, None))[0]
     return starts is not None and 0 <= time.time() - starts < NEW_FOR

@@ -88,7 +88,7 @@ def cosmetic_offers(wallet, kind):
     catalog, owned_field, active_field, free = cosmetics.KINDS[kind]
     owned = wallet.get(owned_field, [free])
     active = wallet.get(active_field, free)
-    for key, entry in catalog.items():
+    for key, entry in sorted(catalog.items(), key=lambda pair: not cosmetics.is_featured(kind, pair[0])):
         name, desc, price = entry[0], entry[1], entry[2]
         if key == active:
             yield Offer(key, name, desc, "Equipped")
