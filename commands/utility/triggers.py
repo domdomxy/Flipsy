@@ -11,6 +11,7 @@ from discord.ext import commands
 from core.ui import reply
 
 from ..catalog import meta
+from .tag_actions import deliver
 from .tags import clean_name, may_use, run_actions, tag_message
 from .tags_store import TagStore
 
@@ -90,7 +91,8 @@ class Triggers(commands.Cog):
         if response is None or now - self.last_reply.get(message.channel.id, -REPLY_COOLDOWN) < REPLY_COOLDOWN:
             return
         _, _, kind, value = response
-        actions = {}
+        actions, uses = {"runnable": True}, 1
+        editor_id = self.store.trigger_editor(message.guild.id, response[0])
         here = {"guild": message.guild, "member": message.author, "channel": message.channel,
                 "args": message.content[:1000], "actions": actions,
                 "target": next(iter(message.mentions), None)}
@@ -98,14 +100,23 @@ class Triggers(commands.Cog):
             tag = self.store.tag(message.guild.id, value)
             if tag is None or not may_use(message.author, tag[2]):
                 return
-            answer = tag_message(*tag, **here)
+            uses = self.store.uses(message.guild.id, value) + 1
+            editor_id = self.store.tag_editor(message.guild.id, value)
+            answer = tag_message(*tag, uses=uses, **here)
         elif kind == "embed":
             answer = tag_message(**json.loads(value), **here)
         else:
             answer = tag_message("", value, {}, **here)
         self.last_reply[message.channel.id] = now
+        async def send(ephemeral=False, **kwargs):
+            await message.reply(mention_author=False, **kwargs)
+
         try:
-            await message.reply(mention_author=False, **answer)
+            if not await deliver(self.bot, message, answer, actions, member=message.author, channel=message.channel,
+                                 editor=message.guild.get_member(editor_id or 0), send=send):
+                return
+            if kind == "tag":
+                self.store.count_use(message.guild.id, value)
         except discord.HTTPException as error:
             logger.warning(f"Trigger reply failed: {error}")
         await run_actions(message, actions)

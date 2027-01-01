@@ -11,6 +11,7 @@ from core.ui import COLORS, reply
 
 from ..catalog import meta
 from ..tickets.panel import check_look
+from .tag_actions import deliver
 from .tags_store import TagStore
 
 MAX_TAGS = 200
@@ -54,11 +55,12 @@ def tag_message(title, content, options, *args, **kwargs):
 
 
 def tag_body(title, content, options, guild=None, member=None, channel=None, args="", actions=None,
-             target=None):
+             target=None, uses=1):
     """Keyword arguments that send a tag. Pass a dict as actions to collect react and delete blocks."""
     found = words(guild, member, channel, target=target)
     found["args"] = found["message"] = args
     found.update({str(n): word for n, word in enumerate(args.split()[:20], 1)})
+    found["uses"] = str(uses)
     script = Script(found, {} if actions is None else actions)
     content = script.run(content or "")
     if not is_embed(title, options):
@@ -134,10 +136,21 @@ class Tags(commands.Cog):
         if not may_use(ctx.author, tag[2]):
             await reply(ctx, "Staff only", "Only staff can use this tag.", "warning")
             return
-        actions = {}
-        await ctx.send(**tag_message(*tag, guild=ctx.guild, member=ctx.author, channel=ctx.channel,
-                                     args=args[:1000], actions=actions,
-                                     target=next(iter(ctx.message.mentions), None) if ctx.message else None))
+        name, actions = clean_name(name), {"runnable": True}
+        answer = tag_message(*tag, guild=ctx.guild, member=ctx.author, channel=ctx.channel,
+                             args=args[:1000], actions=actions, uses=self.store.uses(ctx.guild.id, name) + 1,
+                             target=next(iter(ctx.message.mentions), None) if ctx.message else None)
+        editor = ctx.guild.get_member(self.store.tag_editor(ctx.guild.id, name) or 0)
+
+        async def send(ephemeral=False, **kwargs):
+            await ctx.send(ephemeral=ephemeral, **kwargs)
+
+        if not await deliver(self.bot, ctx.message, answer, actions, member=ctx.author, channel=ctx.channel,
+                             editor=editor, send=send):
+            return
+        self.store.count_use(ctx.guild.id, name)
+        if ctx.interaction is not None and not ctx.interaction.response.is_done():
+            await ctx.send("Done.", ephemeral=True)
         if ctx.interaction is None:  # there is no message to react to after a slash command
             await run_actions(ctx.message, actions)
 

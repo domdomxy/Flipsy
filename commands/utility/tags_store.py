@@ -7,6 +7,7 @@ from contextlib import closing
 from core.config import TAGS_DATABASE
 
 SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS tag_uses (guild_id INTEGER, name TEXT, uses INTEGER, PRIMARY KEY (guild_id, name))",
     """CREATE TABLE IF NOT EXISTS tags
        (guild_id INTEGER, name TEXT, title TEXT, content TEXT, PRIMARY KEY (guild_id, name))""",
     # action is "react" or "respond", so one phrase can do both
@@ -55,6 +56,23 @@ class TagStore:
         rows, _ = self.run("SELECT name FROM tags WHERE guild_id = ? ORDER BY name", guild_id)
         return [name for name, in rows]
 
+    def uses(self, guild_id, name):
+        rows, _ = self.run("SELECT uses FROM tag_uses WHERE guild_id = ? AND name = ?", guild_id, name)
+        return rows[0][0] if rows else 0
+
+    def count_use(self, guild_id, name):
+        self.run("INSERT INTO tag_uses VALUES (?, ?, 1) ON CONFLICT (guild_id, name) DO UPDATE SET uses = uses + 1",
+                 guild_id, name)
+
+    def tag_editor(self, guild_id, name):
+        rows, _ = self.run("SELECT COALESCE(editor, author) FROM tags WHERE guild_id = ? AND name = ?", guild_id, name)
+        return rows[0][0] if rows else None
+
+    def trigger_editor(self, guild_id, phrase):
+        rows, _ = self.run("SELECT COALESCE(editor, author) FROM triggers "
+                           "WHERE guild_id = ? AND phrase = ? AND action = 'respond'", guild_id, phrase)
+        return rows[0][0] if rows else None
+
     def save_tag(self, guild_id, name, title, content, options=None, by=None):
         self.run("INSERT INTO tags (guild_id, name, title, content, options, author) VALUES (?, ?, ?, ?, ?, ?) "
                  "ON CONFLICT (guild_id, name) DO UPDATE SET title = excluded.title, content = excluded.content, "
@@ -66,6 +84,7 @@ class TagStore:
         _, deleted = self.run("DELETE FROM tags WHERE guild_id = ? AND name = ?", guild_id, name)
         _, triggers = self.run("DELETE FROM triggers WHERE guild_id = ? AND type = 'tag' AND value = ?",
                                guild_id, name)
+        self.run("DELETE FROM tag_uses WHERE guild_id = ? AND name = ?", guild_id, name)
         return bool(deleted), triggers
 
     def triggers(self, guild_id):

@@ -15,7 +15,7 @@ EMBED_KEYS = {"title", "description", "url", "color", "image", "thumbnail", "foo
               "authoricon", "footericon", "timestamp"}
 ALIASES = {"assign": "=", "let": "=", "var": "=", "or": "any", "and": "all", "+": "math", "m": "math",
            "calc": "math", "rand": "random", "#": "random", "50": "5050", "?": "5050",
-           "short": "break", "shortcircuit": "break"}
+           "short": "break", "shortcircuit": "break", "c": "command", "cmd": "command"}
 FUNCTIONS = {"abs": abs, "round": round, "trunc": math.trunc, "sin": math.sin, "cos": math.cos,
              "tan": math.tan, "sinh": math.sinh, "cosh": math.cosh, "tanh": math.tanh, "exp": math.exp,
              "log": math.log10, "ln": math.log, "log2": math.log2, "sgn": lambda x: (x > 0) - (x < 0)}
@@ -187,6 +187,21 @@ class Script:
             try:
                 return f"<t:{int(moment('' if when.lower() == 'now' else when).timestamp())}:{style}>"
             except (ValueError, OverflowError, OSError):
+                return ""
+        # only where a member set the script off: tags and trigger replies
+        runnable = self.actions is not None and self.actions.get("runnable")
+        if runnable:
+            if name in ("dm", "override") and parameter is None and value is None:
+                self.actions[name] = True
+                return ""
+            if name == "command" and value is not None:
+                self.actions.setdefault("commands", []).append(value.strip())
+                return ""
+            if name in ("require", "blacklist") and parameter is not None:
+                self.actions.setdefault(name, []).append((items(parameter), value or ""))
+                return ""
+            if name == "redirect" and (parameter or value):
+                self.actions["redirect"] = (parameter or value).strip()
                 return ""
         if value is None and parameter is None:
             if name in ("unix", "currenttime"):
