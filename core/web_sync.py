@@ -15,7 +15,7 @@ from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import CUSTOM_EMOJI, MAX_REACTIONS, MAX_TRIGGERS, normalize, split_emojis
 from commands.welcome.store import KINDS, GreetingStore
-from core import report_log, web_reminders, web_cosmetics, web_moderation, web_posts, web_owner, web_preview, web_reports, web_status
+from core import report_log, web_reminders, web_cosmetics, web_moderation, web_posts, web_owner, web_preview, web_reports, web_status, userzones
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +203,9 @@ class WebSync:
             if message:
                 await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)
+            return
+        if action["type"] == "zone":  # about the person, not a server
+            userzones.save(int(action["data"]["by"]), str(action["data"].get("zone", ""))[:64])
             return
         guild = self.bot.get_guild(int(action["guild"]))
         if guild is None:

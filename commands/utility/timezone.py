@@ -11,6 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core import userzones
 from core.config import ECONOMY_DATABASE, TIMEZONE_DATABASE
 from core.ui import reply
 
@@ -128,6 +129,10 @@ class Timezone(commands.Cog):
         member = member or ctx.author
         rows, _ = run("SELECT location, zone FROM timezones WHERE guild_id = ? AND user_id = ?",
                       ctx.guild.id, member.id)
+        if not rows and member.id == ctx.author.id:  # only you see your website zone used
+            zone = userzones.get(member.id)
+            if zone:
+                rows = [(zone.split("/")[-1].replace("_", " "), zone)]
         if not rows:
             prefix = self.bot.prefixes.get(ctx.guild)
             await reply(ctx, "No time zone set",
@@ -173,7 +178,9 @@ class Timezone(commands.Cog):
     async def tz_remove(self, ctx):
         _, removed = run("DELETE FROM timezones WHERE guild_id = ? AND user_id = ?",
                          ctx.guild.id, ctx.author.id)
-        if removed:
+        had = userzones.get(ctx.author.id)
+        userzones.forget(ctx.author.id)
+        if removed or had:
             await reply(ctx, "Time zone removed", "Your location and time zone are deleted.", "success")
         else:
             await reply(ctx, "Nothing to remove", "You haven't set a time zone.", "warning")
