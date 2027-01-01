@@ -24,6 +24,7 @@ from .profile import open_profile
 from .shop import ShopView, offers, purchase
 from .tabs import send_tabs
 from .store import EconomyError
+from . import custom_items
 from .rules import RULES_VERSION, rules_embed
 
 
@@ -436,4 +437,5 @@ class Economy(EconomyCog):
 
 
 async def setup(bot):
+    custom_items.load()
     await bot.add_cog(Economy(bot))

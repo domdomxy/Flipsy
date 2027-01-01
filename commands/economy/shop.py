@@ -20,6 +20,7 @@ CATEGORIES = {  # key: (label, description)
     "backgrounds": ("Rank backgrounds", "Custom backgrounds for /rank"),
     "boards": ("Leaderboard backgrounds", "Backgrounds for /leaderboard"),
     "frames": ("Icon decorations", "Avatar frames for /rank and /leaderboard"),
+    "collectibles": ("Collectibles", "Keepsakes to own and show off"),
 }
 PAGE_SIZE = 5
 WEAPON_NOTES = {
@@ -88,6 +89,8 @@ def cosmetic_offers(wallet, kind):
             yield Offer(key, name, desc, "Equipped")
         elif key in owned:
             yield Offer(key, name, desc, "Owned", action="equip")
+        elif (kind, key) in cosmetics.HIDDEN:
+            continue
         else:
             yield Offer(key, name, desc, f"{price:,} coins", price, "buy")
 
@@ -99,6 +102,7 @@ def offers(wallet, category):
         "backgrounds": lambda w: cosmetic_offers(w, "backgrounds"),
         "boards": lambda w: cosmetic_offers(w, "boards"),
         "frames": lambda w: cosmetic_offers(w, "frames"),
+        "collectibles": lambda w: cosmetic_offers(w, "collectibles"),
     }
     return {offer.key: offer for offer in makers[category](wallet)}
 
@@ -113,7 +117,7 @@ def purchase(wallets, guild_id, user_id, category, key):
         wallets.buy(guild_id, user_id, key)
 
 
-TABS = {"weapons": "Weapons", "kitchen": "Kitchen", "backgrounds": "Rank cards",
+TABS = {"collectibles": "Collectibles", "weapons": "Weapons", "kitchen": "Kitchen", "backgrounds": "Rank cards",
         "boards": "Leaderboard", "frames": "Frames"}  # button labels
 
 
@@ -226,7 +230,7 @@ class ShopView(discord.ui.LayoutView):
         await interaction.response.defer()
         self.refresh()
         embed, files = self.embed(notice), []
-        if self.picked and self.category in cosmetics.KINDS:
+        if self.picked and self.category in cosmetics.KINDS and self.category != "collectibles":
             files = [await self.preview(interaction.user)]
             embed.set_image(url="attachment://preview.png")
         self.refresh(embed)

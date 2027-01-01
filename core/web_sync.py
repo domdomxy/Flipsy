@@ -15,6 +15,7 @@ from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import CUSTOM_EMOJI, MAX_REACTIONS, MAX_TRIGGERS, normalize, split_emojis
 from commands.welcome.store import KINDS, GreetingStore
+from commands.economy import custom_items
 from core import report_log, web_reminders, web_cosmetics, web_moderation, web_posts, web_owner, web_preview, web_reports, web_status, userzones
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ class WebSync:
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
+                    await self.publish("shop:items", custom_items.rows())
                     await self.publish("reminders", web_reminders.state(self.bot))
                     for guild in self.bot.guilds:
                         await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
@@ -203,6 +205,15 @@ class WebSync:
             if message:
                 await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)
+            return
+        if action["type"] == "item_save":  # the shop is shared, so only the owner and moderators
+            by = int(action["data"]["by"])
+            staff = str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.moderators(self.bot)
+            message = custom_items.save(action["data"], by) if staff else "That is not allowed."
+            await self.publish("shop:items", custom_items.rows())
+            await self.publish("cosmetics", web_cosmetics.catalog())
+            await self.publish("shop:items", custom_items.rows())
+            await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] == "zone":  # about the person, not a server
             userzones.save(int(action["data"]["by"]), str(action["data"].get("zone", ""))[:64])

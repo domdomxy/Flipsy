@@ -34,11 +34,13 @@ def items(wallet, shelf):
                 for key, level in wallet["upgrades"].items() if level]
     if shelf == "looks":
         groups = []
-        for label, kind in (("Backgrounds", "backgrounds"), ("Leaderboard", "boards"), ("Frames", "frames")):
+        for label, kind in (("Backgrounds", "backgrounds"), ("Leaderboard", "boards"), ("Frames", "frames"), ("Collectibles", "collectibles")):
             catalog, owned, active, free = cosmetics.KINDS[kind]
-            keys = [key for key in catalog if key == free or key in wallet[owned]]
-            lines = [f"`{CODES[kind, key]}` " + look(key, ("\u2705 " if key == wallet[active] else "") + catalog[key][0])
+            keys = [key for key in catalog if key == free or key in wallet.get(owned, [])]
+            lines = [f"`{CODES[kind, key]}` " + look(key, ("\u2705 " if key == wallet.get(active, free) else "") + catalog[key][0])
                      for key in keys]
+            if kind == "collectibles" and keys == [free]:
+                continue  # nothing collected yet
             groups.append((label, "\n".join(lines)))
         return groups
     return [(named(name), kitchen.DISHES[name]) for name in kitchen.DISHES if name in wallet["dishes"]]

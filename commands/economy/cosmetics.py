@@ -70,8 +70,13 @@ FRAMES = {
     "laurel": ("Laurel Wreath", "A golden victor's wreath", 6500),
 }
 
+# Keepsakes that only staff create; members show one off in their inventory
+COLLECTIBLES = {"none": ("No keepsake", "Nothing on show", 0)}
+HIDDEN = set()  # (category, key) no longer on sale; owners keep theirs
+
 # shop category: (catalog, wallet field of owned keys, wallet field of the equipped key, free key)
 KINDS = {
+    "collectibles": (COLLECTIBLES, "collectibles", "collectible", "none"),
     "backgrounds": (BACKGROUNDS, "backgrounds", "background", "default"),
     "boards": (BOARDS, "boards", "board", "default"),
     "frames": (FRAMES, "frames", "frame", "none"),

@@ -17,6 +17,7 @@ IDS = {
         "none", "gold_ring", "neon_ring", "flame", "crown", "starlight", "rainbow", "noodle",
         "narutomaki", "cat_ears", "sakura", "halo", "frost", "laurel"), 1)},
 }
+IDS["ci0"] = ("collectibles", "none")  # the free empty slot; staff items are numbered from 1
 CODES = {item: code for code, item in IDS.items()}
 
 # Animals can't be bought or equipped, so their codes are kept apart from the shop's.

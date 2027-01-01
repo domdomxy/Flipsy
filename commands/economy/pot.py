@@ -65,6 +65,7 @@ class Table:
     def __init__(self, cog, ctx):
         self.cog, self.ctx = cog, ctx
         self.bowls = {}
+        self.tips = {}      # chef's touch bonuses, paid only on a win
         self.guest = rules.guest()
         self.round = self.good = self.bad = 0
         self.last = ""
@@ -109,6 +110,7 @@ class Table:
         except EconomyError as error:
             return str(error)
         self.bowls[user_id] = rules.ENTRY
+        self.cog.wallets.hold(guild_id, user_id, rules.ENTRY)
         self.cog.busy.add(user_id)
         return None
 
@@ -116,6 +118,7 @@ class Table:
         """Pay a member their bowl and take them off the table."""
         amount = round(self.bowls.pop(user_id) * share) + bonus
         self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, amount, xp)
+        self.cog.wallets.release(self.ctx.guild.id, user_id)
         self.cog.busy.discard(user_id)
         self.cog.played[user_id] = time.time()
         return amount
@@ -124,12 +127,14 @@ class Table:
         for user_id in list(self.bowls):
             del self.bowls[user_id]
             self.cog.wallets.adjust(self.ctx.guild.id, user_id, rules.ENTRY)
+            self.cog.wallets.release(self.ctx.guild.id, user_id)
             self.cog.busy.discard(user_id)
 
     def stand_up(self, user_id):
         """Leave before the cooking starts, with the entry back and no wait."""
         del self.bowls[user_id]
         self.cog.wallets.adjust(self.ctx.guild.id, user_id, rules.ENTRY)
+        self.cog.wallets.release(self.ctx.guild.id, user_id)
         self.cog.busy.discard(user_id)
 
     # ---- Steps
@@ -254,11 +259,25 @@ class Table:
             self.leave(user, share=rules.AFK_KEEP)
         for user in self.bowls:
             self.bowls[user] = rules.grow(self.bowls[user], user in landed, good)
+        perfect = bool(self.bowls) and len(landed) == len(self.bowls)
+        first = next((user for user in picks if user in landed and user in self.bowls), None)
+        if first:
+            self.tips[first] = self.tips.get(first, 0) + rules.FIRST_BONUS
+        if perfect and len(self.bowls) > 1:
+            for user in self.bowls:
+                self.bowls[user] *= rules.PERFECT_GROWTH
         self.good += good
         self.bad += not good
         right = ", ".join(name for name in picks.values() if name in rules.CRAVINGS[key][1])
         lines = [f"**{'\u2705 They loved it!' if good else '\u274C Not quite.'}** "
                  f"{len(landed)}/{len(picks)} got it right" + (f" ({right.split(', ')[0]})" if right else "")]
+        for item in dict.fromkeys(picks.values()):  # who added what, now that it can be told
+            mark = "\u2705" if item in rules.CRAVINGS[key][1] else "\u274C"
+            lines.append(f"{mark} {rules.INGREDIENTS[item]} {item}: {rules.names(u for u in picks if picks[u] == item)}")
+        if first:
+            lines.append(f"-# \U0001F468\u200D\U0001F373 Chef's touch: <@{first}> was quickest (+{rules.FIRST_BONUS} on a win)")
+        if perfect and len(self.bowls) > 1:
+            lines.append("-# \u2728 Perfect round! Every bowl grew extra.")
         if afk:
             lines.append(f"-# \U0001F4A4 Didn't cook, left with half: {rules.names(afk)}")
         self.last = "\n".join(lines)
@@ -269,7 +288,7 @@ class Table:
             earned, new = {}, []
             for user in list(self.bowls):
                 first = self.cog.wallets.meet_guest(self.ctx.guild.id, user, self.guest)
-                bonus = rules.GUESTS[self.guest][2] if first else 0
+                bonus = (rules.GUESTS[self.guest][2] if first else 0) + self.tips.get(user, 0)
                 earned[user] = self.leave(user, share=rules.SATISFIED, bonus=bonus, xp=rules.XP * 3)
                 new += [user] if first else []
             ranked = sorted(earned.items(), key=lambda entry: -entry[1])
@@ -284,6 +303,7 @@ class Table:
             sections = [f"No luck this time. {rules.names(self.bowls)} lost the {coins(rules.ENTRY)} entry."]
             for user in list(self.bowls):
                 del self.bowls[user]
+                self.cog.wallets.release(self.ctx.guild.id, user)
                 self.cog.busy.discard(user)
                 self.cog.played[user] = time.time()
         else:
@@ -327,6 +347,8 @@ class Book(discord.ui.LayoutView):
                 "**2.** The customer asks for something. Tap the ingredient that fits.\n"
                 f"**3.** If at least half the table is right, you fill one 🟩. Get {rules.GOAL} to win; "
                 f"miss {rules.PATIENCE} and the customer leaves.\n"
+                f"-# The quickest right cook earns {coins(rules.FIRST_BONUS)}, and a round where everyone is right "
+                "grows every bowl extra.\n"
                 f"-# Skip a round and you leave with half your entry. Wait {rules.COOLDOWN // 60} minutes "
                 "between games.")
         if self.page == "pantry":
@@ -379,6 +401,9 @@ class Pot(EconomyCog):
         self.tables = {}      # channel: the pot on there
         self.busy = set()     # members at any pot
         self.played = {}      # member: when their last pot ended
+
+    async def cog_load(self):
+        self.wallets.refund_held()
 
     async def open_book(self, ctx, page):
         view = Book(self, ctx.guild.id, ctx.author.id, page)

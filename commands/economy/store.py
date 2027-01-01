@@ -248,6 +248,25 @@ class Wallets:
             self._write(db, guild_id, buyer_id, buyer)
         self._change(guild_id, seller_id, action)
 
+    def _stakes(self, query, *values):
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                db.execute("CREATE TABLE IF NOT EXISTS pot_stakes (guild_id INTEGER, user_id INTEGER, amount INTEGER, "
+                           "PRIMARY KEY (guild_id, user_id))")
+                return db.execute(query, values).fetchall()
+
+    def hold(self, guild_id, user_id, amount):
+        """Remember an entry fee, so a restart can't swallow it."""
+        self._stakes("INSERT OR REPLACE INTO pot_stakes VALUES (?, ?, ?)", int(guild_id), int(user_id), amount)
+
+    def release(self, guild_id, user_id):
+        self._stakes("DELETE FROM pot_stakes WHERE guild_id = ? AND user_id = ?", int(guild_id), int(user_id))
+
+    def refund_held(self):
+        """Give back the entries of games a restart cut short."""
+        for guild_id, user_id, amount in self._stakes("DELETE FROM pot_stakes RETURNING guild_id, user_id, amount"):
+            self.adjust(guild_id, user_id, amount)
+
     def adjust(self, guild_id, user_id, amount):
         """Owner gift (or removal, when negative). Never goes below zero."""
         def action(db, wallet):
@@ -307,6 +326,8 @@ class Wallets:
             if key in owned:
                 wallet[active_field] = key
                 return name, 0, wallet["balance"]
+            if (kind, key) in cosmetics.HIDDEN:
+                raise EconomyError(f"{name} is no longer on sale.")
             if wallet["balance"] < price:
                 raise EconomyError(f"You need {kitchen.coins(price - wallet['balance'])} more for {name}.")
             wallet["balance"] -= price
