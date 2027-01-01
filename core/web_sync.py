@@ -98,6 +98,7 @@ class WebSync:
                     await self.publish("guilds", [str(guild.id) for guild in self.bot.guilds])
                     await self.publish("owners", await web_owner.owner_ids(self.bot))
                     await self.publish("report_mods", web_reports.moderators(self.bot))
+                    await self.publish("shop_mods", web_reports.shop_managers(self.bot))
                     await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                     await self.publish("owner:reports", web_reports.listing())
                     await self.publish("owner:servers", web_owner.servers(self.bot))
@@ -106,6 +107,7 @@ class WebSync:
                     await self.publish("cosmetics", web_cosmetics.catalog())
                     await self.publish("shop:items", custom_items.listing())
                     await self.publish("world", world.listing())
+                    await self.publish("animals", world.animal_listing())
                     if self.art_task is None or self.art_task.done():  # drawing is slow; don't hold up the rest
                         self.art_task = asyncio.create_task(self.publish_art())
                     await self.publish("reminders", web_reminders.state(self.bot))
@@ -218,17 +220,18 @@ class WebSync:
             return
         if action["type"] in ("world_save", "world_delete"):
             data, by = action["data"], int(action["data"]["by"])
-            if str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.moderators(self.bot):
+            if str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.shop_managers(self.bot):
                 upload = str(data.get("upload", ""))
                 key = f"shopupload:{upload}"
                 picture = await self.bot.prefixes._remote("GET", key) if re.fullmatch(r"[0-9a-f-]{36}", upload) else None
                 message = world.save(data, picture) if action["type"] == "world_save" else world.delete(data)
                 await self.publish("world", world.listing())
+                await self.publish("animals", world.animal_listing())
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] in ("item_save", "item_sale", "item_delete"):  # the shop is shared, so only the owner and moderators
             by = int(action["data"]["by"])
-            staff = str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.moderators(self.bot)
+            staff = str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.shop_managers(self.bot)
             if not staff:
                 message = "That is not allowed."
             elif action["type"] == "item_save":

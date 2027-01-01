@@ -69,6 +69,16 @@ def moderators(bot):
             if not member.bot and member.id not in bot.blacklist.entries]
 
 
+SHOP_ROLE = 1588678579791728782
+
+
+def shop_managers(bot):
+    """IDs that may manage the shop besides the owner: the shop role, minus blacklisted people and bots."""
+    roles = (guild.get_role(SHOP_ROLE) for guild in bot.guilds)
+    return [str(member.id) for role in roles if role for member in role.members
+            if not member.bot and member.id not in bot.blacklist.entries]
+
+
 async def handle(bot, user_id, data):
     """A review or decision on one report, by the bot owner or a moderator."""
     owner = str(user_id) in await web_owner.owner_ids(bot)

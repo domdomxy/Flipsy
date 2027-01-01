@@ -93,7 +93,7 @@ def find_animal(text):
 
 def home_of(key):
     """(level needed, map name, pay multiplier, animals there) for an animal."""
-    return next(area for area in games.HUNT_AREAS if key in area[3])
+    return next((area for area in games.HUNT_AREAS if key in area[3]), games.HUNT_AREAS[0])
 
 
 def animal_card(ctx, wallet, key):

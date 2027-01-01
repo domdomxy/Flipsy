@@ -320,6 +320,14 @@ def _animal(d, name, x, y, shadow=(72, 112, 54)):
 
 def _sprite(name):
     """The animal on its own layer: shaded from above, then outlined like a sticker."""
+    if name in world.SPRITES:  # a staff picture, cut to a circle like a sticker
+        side = int(110 * S * 1.3)
+        with Image.open(io.BytesIO(world.SPRITES[name])) as source:
+            picture = source.convert("RGBA").resize((side, side), Image.LANCZOS)
+        mask = Image.new("L", picture.size)
+        ImageDraw.Draw(mask).ellipse([0, 0, side - 1, side - 1], fill=255)
+        picture.putalpha(mask)
+        return picture
     size = 160
     layer = Image.new("RGBA", (size * S, size * S))
     _animal(Pen(layer), name, size // 2, size // 2 + 12)
