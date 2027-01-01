@@ -1,3 +1,9 @@
+import os
+from commands.levels import cards
+from PIL import Image, ImageDraw
+import logging
+import io
+import asyncio
 """Backgrounds and frames on the website: what is for sale, who owns what, and buying."""
 import base64
 import time
@@ -24,8 +30,7 @@ def catalog():
         result[kind] = []
         for key, item in items.items():
             entry = {"key": key, "name": item[0], "about": item[1], "price": item[2]}
-            if not cosmetics.on_sale(kind, key):
-                entry["hidden"] = True
+            entry["starts"], entry["until"] = cosmetics.SALES.get((kind, key), (None, None))
             if kind == "backgrounds":
                 entry["colors"] = item[3]
             if kind == "frames" and key in frames.DESIGNS:
@@ -35,6 +40,44 @@ def catalog():
                 entry["image"] = page.replace("/wiki/File:", "/wiki/Special:FilePath/") + "?width=480"
             result[kind].append(entry)
     return result
+
+
+_ART = {}  # background: (catalog entry, drawn card)
+
+
+logger = logging.getLogger(__name__)
+
+def _thumbnail(key, avatar):
+    card = cards._draw_rank("Your name", avatar, 5, 160, 280, (3, 2, 120), key, "none")
+    card.seek(0)
+    with Image.open(card) as image:
+        image.thumbnail((480, 480))
+        small = io.BytesIO()
+        image.save(small, "WEBP", quality=80)
+    return "data:image/webp;base64," + base64.b64encode(small.getvalue()).decode()
+
+
+async def card_art():
+    """(rank card per background, whether any changed): exactly what /rank draws."""
+    face = Image.new("RGBA", (256, 256), (94, 106, 210, 255))
+    draw = ImageDraw.Draw(face)
+    draw.ellipse((78, 50, 178, 150), fill="white")
+    draw.ellipse((48, 165, 208, 330), fill="white")
+    avatar = io.BytesIO()
+    face.save(avatar, "PNG")
+    changed = False
+    for key, entry in list(cosmetics.BACKGROUNDS.items()):
+        if key in _ART and _ART[key][0] == entry:
+            continue
+        try:
+            await pictures.ensure(key)
+            if key in pictures.PICTURES and not os.path.exists(pictures.path(key)):
+                continue  # picture not downloaded yet: try again next round
+            _ART[key] = entry, await asyncio.to_thread(_thumbnail, key, avatar.getvalue())
+            changed = True
+        except Exception:  # one card that won't draw must not stop the others
+            logger.warning("Could not draw the %s card", key, exc_info=True)
+    return {key: art for key, (_, art) in _ART.items()}, changed
 
 
 def standings(guild, levels):

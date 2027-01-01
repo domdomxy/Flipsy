@@ -16,6 +16,8 @@ def _run(path, query, *values):
     with closing(sqlite3.connect(path or ECONOMY_DATABASE)) as db:
         with db:
             db.execute("CREATE TABLE IF NOT EXISTS shop_sales (kind TEXT, key TEXT, until REAL, PRIMARY KEY (kind, key))")
+            if "starts" not in [column[1] for column in db.execute("PRAGMA table_info(shop_sales)")]:
+                db.execute("ALTER TABLE shop_sales ADD COLUMN starts REAL")
             db.execute("CREATE TABLE IF NOT EXISTS shop_items (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, "
                        "about TEXT, price INTEGER, color1 TEXT, color2 TEXT, pattern TEXT, hidden INTEGER, author INTEGER)")
             return db.execute(query, values).fetchall()
@@ -51,26 +53,44 @@ def load(path=None):
         item_ids.IDS[code] = (kind, key)
         item_ids.CODES[kind, key] = code
     cosmetics.SALES.clear()
-    cosmetics.SALES.update({(kind, key): until for kind, key, until in _run(path, "SELECT kind, key, until FROM shop_sales")})
+    cosmetics.SALES.update({(kind, key): (starts, until) for kind, key, starts, until
+                            in _run(path, "SELECT kind, key, starts, until FROM shop_sales")})
 
 
-def set_sale(kind, key, until, path=None):
-    """until: None for always on sale, 0 for removed, or when the sale ends."""
-    if until is None:
+def set_sale(kind, key, until, path=None, starts=None):
+    """until: None for no end, 0 for removed, or when the sale ends. starts: release time, if any."""
+    if until is None and starts is None:
         _run(path, "DELETE FROM shop_sales WHERE kind = ? AND key = ?", kind, key)
     else:
-        _run(path, "INSERT OR REPLACE INTO shop_sales VALUES (?, ?, ?)", kind, key, until)
+        _run(path, "INSERT OR REPLACE INTO shop_sales (kind, key, until, starts) VALUES (?, ?, ?, ?)",
+             kind, key, until, starts)
 
 
-def sale_end(data):
-    """(value for set_sale, problem) from the website's availability fields."""
+def _time(value):
+    """A future timestamp from the form, at most a year ahead, else None."""
+    value = str(value or "")
+    return int(value) if value.isdigit() and time.time() < int(value) < time.time() + 366 * 86400 else None
+
+
+def sale_times(data, released=None):
+    """(release, end, problem) from the website's fields. released: the item's current release time."""
     sale = data.get("sale") or "permanent"
-    if sale in ("permanent", "removed"):
-        return (None if sale == "permanent" else 0), None
-    until = str(data.get("until", ""))
-    if sale != "limited" or not until.isdigit() or not time.time() < int(until) < time.time() + 366 * 86400:
-        return None, "Choose an end time that is not in the past, up to a year ahead."
-    return int(until), None
+    if sale == "removed":
+        return released, 0, None
+    if data.get("release") == "later":
+        starts = _time(data.get("starts"))
+        if starts is None:
+            return None, None, "Choose a release time that is not in the past, up to a year ahead."
+    else:  # now: something already out keeps its release date
+        starts = released if released and released <= time.time() else None
+        if released and released > time.time():
+            starts = int(time.time())
+    if sale == "permanent":
+        return starts, None, None
+    until = _time(data.get("until"))
+    if sale != "limited" or until is None or until <= (starts or 0):
+        return None, None, "Choose an end time that is not before the release, up to a year ahead."
+    return starts, until, None
 
 
 def change_sale(data, path=None):
@@ -78,10 +98,10 @@ def change_sale(data, path=None):
     deleted = {(row["kind"], f"x{row['id']}") for row in rows(path) if row["hidden"] == 2}
     if item not in item_ids.CODES or item in cosmetics.STARTERS or item in deleted:
         return "That item can't be changed."
-    until, problem = sale_end(data)
+    starts, until, problem = sale_times(data, cosmetics.SALES.get(item, (None, None))[0])
     if problem:
         return problem
-    set_sale(*item, until, path)
+    set_sale(*item, until, path, starts)
     load(path)
     return "Availability saved. Owners keep what they have."
 
@@ -114,9 +134,9 @@ def listing():
             price, about = kitchen.UPGRADES[key][2][0], kitchen.UPGRADES[key][1]
         else:
             about, price = cosmetics.KINDS[kind][0][key][1:3]
-        until = cosmetics.SALES.get((kind, key))
+        starts, until = cosmetics.SALES.get((kind, key), (None, None))
         entry = {"kind": kind, "key": key, "name": name_of(kind, key), "about": about, "price": price,
-                 "until": until, "starter": (kind, key) in cosmetics.STARTERS}
+                 "starts": starts, "until": until, "starter": (kind, key) in cosmetics.STARTERS}
         if (kind, key) in custom:
             entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern")})
         result.append(entry)
@@ -139,9 +159,12 @@ def save(data, author, path=None):
     taken = {entry[0].lower(): key for key, entry in cosmetics.KINDS[kind][0].items()}
     if taken.get(name.lower(), f"x{item_id}") != f"x{item_id}":
         return "That name is not available. Choose another."
-    until, problem = sale_end(data)
+    released = cosmetics.SALES.get((kind, f"x{item_id}"), (None, None))[0]
+    starts, until, problem = sale_times(data, released)
     if problem:
         return problem
+    if not item_id and starts is None:
+        starts = int(time.time())  # a new item is released as it is added
     values = (name, about, int(price), *colors, pattern, 0)
     if item_id:
         if not item_id.isdigit() or not _run(path, "SELECT 1 FROM shop_items WHERE id = ? AND kind = ? AND hidden != 2", int(item_id), kind):
@@ -153,6 +176,6 @@ def save(data, author, path=None):
                    "VALUES (?,?,?,?,?,?,?,?,?)", *values, kind, author)
     if not item_id:
         item_id = _run(path, "SELECT MAX(id) FROM shop_items")[0][0]
-    set_sale(kind, f"x{item_id}", until, path)
+    set_sale(kind, f"x{item_id}", until, path, starts)
     load(path)
     return f"Saved {name}."

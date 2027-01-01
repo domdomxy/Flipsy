@@ -73,18 +73,23 @@ FRAMES = {
 
 # Keepsakes that only staff create; members show one off in their inventory
 COLLECTIBLES = {"none": ("No keepsake", "Nothing on show", 0)}
-# (category, key): 0 once removed from the shop, or when a limited sale ends. Absent means always sold.
+# (category, key): (release time, end time). Either may be None; an end of 0 means removed.
 SALES = {}
+NEW_FOR = 7 * 86400  # how long a release counts as new
 # what every member starts with, so it can't be removed
 STARTERS = {("weapons", "slingshot"), ("backgrounds", "default"), ("boards", "default"), ("frames", "none"),
             ("collectibles", "none")}
 
 
 def on_sale(category, key):
-    """Whether someone who doesn't own it may still buy it."""
-    until = SALES.get((category, key))
-    return until is None or until > time.time()
+    """Whether someone who doesn't own it may buy it now."""
+    starts, until = SALES.get((category, key), (None, None))
+    return (starts is None or starts <= time.time()) and (until is None or until > time.time())
 
+
+def is_new(category, key):
+    starts = SALES.get((category, key), (None, None))[0]
+    return starts is not None and 0 <= time.time() - starts < NEW_FOR
 # shop category: (catalog, wallet field of owned keys, wallet field of the equipped key, free key)
 KINDS = {
     "collectibles": (COLLECTIBLES, "collectibles", "collectible", "none"),

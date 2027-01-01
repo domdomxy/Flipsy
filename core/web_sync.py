@@ -105,6 +105,8 @@ class WebSync:
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
                     await self.publish("shop:items", custom_items.listing())
+                    if self.art_task is None or self.art_task.done():  # drawing is slow; don't hold up the rest
+                        self.art_task = asyncio.create_task(self.publish_art())
                     await self.publish("reminders", web_reminders.state(self.bot))
                     for guild in self.bot.guilds:
                         await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
@@ -124,6 +126,13 @@ class WebSync:
             # by value: the website may have replaced or reordered entries meanwhile
             if await self.bot.prefixes._remote("LREM", "actions", 1, raw) is None:
                 break  # database unreachable: try again on the next round
+
+    art_task = None
+
+    async def publish_art(self):
+        art, changed = await web_cosmetics.card_art()
+        if changed:
+            await self.publish("cardart", art)
 
     async def publish(self, key, value):
         text = json.dumps(value)

@@ -219,7 +219,9 @@ class ShopView(discord.ui.LayoutView):
             price = kitchen.coins(offer.price) if offer.action == "buy" else offer.status
             mark = "› " if self.picked and offer.key == self.picked.key else ""
             lines += [f"{mark}{icon} `{name}` `{code}` · {price}", offer.detail]
-            until = cosmetics.SALES.get((self.category, offer.key))
+            until = cosmetics.SALES.get((self.category, offer.key), (None, None))[1]
+            if offer.action == "buy" and cosmetics.is_new(self.category, offer.key):
+                lines.append("-# \U0001F195 New in the shop")
             if until and offer.action == "buy":
                 lines.append(f"-# \u23F3 Leaves the shop <t:{int(until)}:R>")
             if self.category in ("backgrounds", "boards") and offer.key in pictures.PICTURES:

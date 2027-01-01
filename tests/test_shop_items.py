@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -53,3 +54,19 @@ class ShopItemTests(unittest.TestCase):
             wallets.refund_held()
             wallets.refund_held()
             self.assertEqual(wallets.wallet(1, 2)["balance"], 100)
+
+class ScheduleTests(unittest.TestCase):
+    def test_release_and_end_times(self):
+        now = int(time.time())
+        starts, until, problem = custom_items.sale_times(
+            {"release": "later", "starts": str(now + 100), "sale": "limited", "until": str(now + 200)})
+        self.assertEqual((starts, until, problem), (now + 100, now + 200, None))
+        self.assertIsNotNone(custom_items.sale_times(
+            {"release": "later", "starts": str(now + 300), "sale": "limited", "until": str(now + 200)})[2])
+        cosmetics.SALES["weapons", "bow"] = (now + 100, None)
+        try:
+            self.assertFalse(cosmetics.on_sale("weapons", "bow"))
+            cosmetics.SALES["weapons", "bow"] = (now - 100, None)
+            self.assertTrue(cosmetics.on_sale("weapons", "bow") and cosmetics.is_new("weapons", "bow"))
+        finally:
+            cosmetics.SALES.clear()
