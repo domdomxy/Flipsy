@@ -1,7 +1,7 @@
 """A box that switches between pages with buttons (or a menu when there are many), and arrows under long ones."""
 import discord
 
-from core.website import add_footer
+from core.website import add_footer, place
 
 from core.box import NO_PINGS, container, disable
 
@@ -85,9 +85,9 @@ async def send_tabs(ctx, tabs, render, selected):
 class EmbedTabView(discord.ui.View):
     """The same pages as TabView, in a classic embed: only those lay fields out inline."""
 
-    def __init__(self, owner_id, tabs, render, selected, footer=None):
+    def __init__(self, owner_id, tabs, render, selected, link=None):
         super().__init__(timeout=180)
-        self.owner_id, self.tabs, self.render, self.footer = owner_id, tabs, render, footer
+        self.owner_id, self.tabs, self.render, self.link = owner_id, tabs, render, link
         self.selected, self.page, self.message = selected, 0, None
         self.embed = self.draw()
 
@@ -98,8 +98,8 @@ class EmbedTabView(discord.ui.View):
         embed = pages[self.page]
         if len(pages) > 1:
             embed.set_footer(text=f"Page {self.page + 1} of {len(pages)}")
-        if self.footer:
-            embed.add_field(name="\u200b", value=self.footer, inline=False)
+        if self.link:
+            embed.description = place(embed.description, self.link)
         self.clear_items()
         menu = discord.ui.Select(options=[
             discord.SelectOption(label=label, value=key, description=about, default=key == self.selected)

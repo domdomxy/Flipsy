@@ -24,10 +24,9 @@ def welcome_embed(bot, guild):
     embed = build_embed(
         bot, guild, f"Thanks for adding {bot_name(bot, guild)}",
         f"I handle moderation, tickets, levels, music and more.\n"
-        f"My prefix is `{prefix}`, and every command also works with `/`.", "brand")
+        f"My prefix is `{prefix}`, and every command also works with `/`.\n\n"
+        f"**[Set up this server on the website]({dashboard(guild.id)})**", "brand")
     embed.url = WEBSITE
-    embed.add_field(name="Set me up on the website",
-                    value=f"[Open this server's dashboard]({dashboard(guild.id)}) to change settings.", inline=False)
     embed.add_field(name="Start here", value=f"`{prefix}help` shows every command.", inline=False)
     embed.add_field(
         name="Recommended setup",

@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.website import add_footer
+from core.website import add_footer, help_link
 from core.box import box, disable
 from core.ui import COLORS, make_embed, reply
 
@@ -59,6 +59,9 @@ class HelpView(discord.ui.LayoutView):
             discord.SelectOption(label="Overview", value="overview", default=self.category is None),
             *(discord.SelectOption(label=name.title(), value=name, description=ABOUT[name],
                                    default=name == self.category) for name in SHOWN)])
+
+        if getattr(self, "website_footer", None):  # the link follows the category picked
+            self.website_footer = help_link(self.category)
 
         async def choose(interaction):
             self.category = None if menu.values[0] == "overview" else menu.values[0]
