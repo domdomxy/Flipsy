@@ -5,12 +5,13 @@ import discord
 from discord.ext import commands
 
 from core.gates import command_keys, is_enabled
-from core.placeholders import fill, fill_embed, words
+from core.placeholders import fill_embed, words
+from core.tagscript import Script
 from core.ui import reply
 from core.website import dashboard
 
 from ..catalog import meta
-from ..utility.tags import link_view
+from ..utility.tags import link_view, script_embed
 from .store import KINDS, GreetingStore
 
 logger = logging.getLogger(__name__)
@@ -21,9 +22,15 @@ TITLES = {"join": "Welcome message", "leave": "Farewell message", "dm": "Welcome
 def render(data, member, channel=None):
     """Keyword arguments for send(), with the variables filled in."""
     mentions = discord.AllowedMentions(everyone=False, roles=False, users=True)
+    script = Script(words(member.guild, member, channel), {})
     if data.get("mode") != "embed":
-        found = words(member.guild, member, channel)
-        return with_buttons({"content": fill(data.get("content", ""), found)[:2000], "allowed_mentions": mentions}, data)
+        content = script.run(data.get("content", ""))[:2000]
+        message = {"content": content or None, "allowed_mentions": mentions}
+        if script.actions.get("embed"):
+            message["embed"] = script_embed(script.actions["embed"])
+        elif not content:
+            message["content"] = "\u200b"
+        return with_buttons(message, data)
     look = data.get("options", {})
     embed = discord.Embed(title=data.get("title") or None, description=data.get("content") or None,
                           url=look.get("url"), color=int(look.get("color", "5865F2").lstrip("#"), 16))
@@ -38,9 +45,12 @@ def render(data, member, channel=None):
         embed.set_image(url=look["image"])
     if look.get("thumbnail"):
         embed.set_thumbnail(url=look["thumbnail"])
-    message = {"embed": fill_embed(embed, member.guild, member, channel), "allowed_mentions": mentions}
-    if look.get("above"):
-        message["content"] = fill(look["above"], found)[:2000]
+    # The description runs first, so what it saves works everywhere else, the plain message included
+    embed = fill_embed(embed, member.guild, member, channel, script=script)
+    message = {"embed": embed, "allowed_mentions": mentions}
+    above = script.run(look.get("above") or "")[:2000]
+    if above:
+        message["content"] = above
     return with_buttons(message, data)
 
 

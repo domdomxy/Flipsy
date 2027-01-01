@@ -27,7 +27,9 @@ def read_embed(text):
     if color:
         options["color"] = color
     for key in ("url", "authoricon", "footericon", "image", "thumbnail"):
-        if text.get(key):
+        if "{" in text.get(key, ""):
+            options[key] = text[key]  # a block such as {user(avatar)}, checked when it is sent
+        elif text.get(key):
             _, options[key], link_problem = check_look("", text[key])
             problem = problem or (link_problem and "Use links starting with https://.")
     for key in ("author", "footer"):

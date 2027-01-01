@@ -8,11 +8,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core.placeholders import fill, words
 from core.ui import reply
 
 from ..catalog import meta
-from .tags import NO_PINGS, clean_name, may_use, tag_message
+from .tags import clean_name, may_use, run_actions, tag_message
 from .tags_store import TagStore
 
 logger = logging.getLogger(__name__)
@@ -91,7 +90,10 @@ class Triggers(commands.Cog):
         if response is None or now - self.last_reply.get(message.channel.id, -REPLY_COOLDOWN) < REPLY_COOLDOWN:
             return
         _, _, kind, value = response
-        here = {"guild": message.guild, "member": message.author, "channel": message.channel}
+        actions = {}
+        here = {"guild": message.guild, "member": message.author, "channel": message.channel,
+                "args": message.content[:1000], "actions": actions,
+                "target": next(iter(message.mentions), None)}
         if kind == "tag":
             tag = self.store.tag(message.guild.id, value)
             if tag is None or not may_use(message.author, tag[2]):
@@ -100,12 +102,13 @@ class Triggers(commands.Cog):
         elif kind == "embed":
             answer = tag_message(**json.loads(value), **here)
         else:
-            answer = {"content": fill(value, words(**here))[:2000], "allowed_mentions": NO_PINGS}
+            answer = tag_message("", value, {}, **here)
         self.last_reply[message.channel.id] = now
         try:
             await message.reply(mention_author=False, **answer)
         except discord.HTTPException as error:
             logger.warning(f"Trigger reply failed: {error}")
+        await run_actions(message, actions)
 
     async def add(self, ctx, phrase, action, kind, value):
         phrase = normalize(phrase)
