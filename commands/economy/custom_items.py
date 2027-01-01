@@ -133,6 +133,43 @@ def _thumb(key):
     return "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode()
 
 
+def _edits(path, query, *values):
+    _run(path, "CREATE TABLE IF NOT EXISTS shop_edits (kind TEXT, key TEXT, name TEXT, about TEXT, "
+               "price INTEGER, PRIMARY KEY (kind, key))")
+    return _run(path, query, *values)
+
+
+def _apply_edits(path):
+    """Staff changes to built-in items."""
+    from . import games, kitchen
+    for kind, key, name, about, price in _edits(path, "SELECT * FROM shop_edits"):
+        if kind == "weapons" and key in games.WEAPONS:
+            games.WEAPONS[key] = (price, *games.WEAPONS[key][1:])
+            games.WEAPON_NOTES[key] = about
+        elif kind == "kitchen" and key in kitchen.UPGRADES:
+            _, effect, prices = kitchen.UPGRADES[key]
+            kitchen.UPGRADES[key] = (name, effect, (price, *prices[1:]))
+        elif kind in cosmetics.KINDS and key in cosmetics.KINDS[kind][0]:
+            catalog = cosmetics.KINDS[kind][0]
+            catalog[key] = (name, about, price, *catalog[key][3:])
+
+
+def edit_builtin(kind, key, data, path=None):
+    """Save a built-in item's name, description and price. Returns a problem, or None."""
+    from . import kitchen
+    from .item_info import name_of
+    name = " ".join(str(data.get("name") or name_of(kind, key)).split())
+    about, price = " ".join(str(data.get("about", "")).split()), str(data.get("price", ""))
+    if kind == "weapons":
+        name = name_of(kind, key)  # held by name
+    if not 2 <= len(name) <= 40 or len(about) > 100 or not price.isdigit() or not 1 <= int(price) <= 10_000_000:
+        return "Use a name of 2 to 40 characters and a price between 1 and 10,000,000."
+    others = kitchen.UPGRADES if kind == "kitchen" else cosmetics.KINDS.get(kind, ({},))[0]
+    if any(other != key and entry[0].lower() == name.lower() for other, entry in others.items()):
+        return "That name is not available. Choose another."
+    _edits(path, "INSERT OR REPLACE INTO shop_edits VALUES (?,?,?,?,?)", kind, key, name, about, int(price))
+
+
 def load(path=None):
     """Merge staff items into the catalogs and read what's on sale.
 
@@ -160,6 +197,7 @@ def load(path=None):
         if kind == "backgrounds":
             entry += ((rgb(item["color1"]), rgb(item["color2"])), item["pattern"])
         catalog[key] = entry
+    _apply_edits(path)
     cosmetics.SALES.clear()
     cosmetics.SALES.update({(kind, key): (starts, until) for kind, key, starts, until
                             in _run(path, "SELECT kind, key, starts, until FROM shop_sales")})
@@ -207,11 +245,14 @@ def change_sale(data, path=None):
     if item not in item_ids.CODES or item in cosmetics.STARTERS or item in deleted:
         return "That item can't be changed."
     starts, until, problem = sale_times(data, cosmetics.SALES.get(item, (None, None))[0])
+    custom = {(row["kind"], key_of(row)) for row in rows(path)}
+    if not problem and "price" in data and data["price"] and item not in custom:
+        problem = edit_builtin(*item, data, path)
     if problem:
         return problem
     set_sale(*item, until, path, starts)
     load(path)
-    return "Availability saved. Owners keep what they have."
+    return "Saved. Owners keep what they have."
 
 
 def delete(data, path=None):
