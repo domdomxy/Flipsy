@@ -23,12 +23,7 @@ CATEGORIES = {  # key: (label, description)
     "collectibles": ("Collectibles", "Keepsakes to own and show off"),
 }
 PAGE_SIZE = 5
-WEAPON_NOTES = {
-    "slingshot": "Free and never breaks",
-    "bow": "A steady first upgrade",
-    "shotgun": "Also hits the squares next to your aim",
-    "rifle": "Gives you a fourth shot",
-}
+WEAPON_NOTES = games.WEAPON_NOTES
 
 
 @dataclass(frozen=True)

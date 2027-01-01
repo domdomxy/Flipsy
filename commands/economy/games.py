@@ -205,3 +205,12 @@ class Blackjack:
         if mine == theirs:
             return "Push. Your bet is returned.", self.bet
         return "The dealer wins.", 0
+
+
+# shown in the shop; staff weapons add theirs
+WEAPON_NOTES = {
+    "slingshot": "Free and never breaks",
+    "bow": "A steady first upgrade",
+    "shotgun": "Also hits the squares next to your aim",
+    "rifle": "Gives you a fourth shot",
+}

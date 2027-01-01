@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import io
+import json
 import re
 import sqlite3
 import time
@@ -14,8 +15,8 @@ from core.config import ECONOMY_DATABASE
 from . import cosmetics, item_ids, pictures
 
 PATTERNS = ("none", "dots", "grid", "waves", "noodles", "naruto", "bowls", "stars")
-KINDS = {"backgrounds": "cb", "collectibles": "ci"}  # kind: ID prefix
-SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512)}  # the website crops to these shapes
+KINDS = {"backgrounds": "cb", "collectibles": "ci", "weapons": "cw"}  # kind: ID prefix
+SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512), "weapons": (800, 340)}  # the website crops to these shapes
 UPLOAD_LIMIT = 400_000  # characters of the data URL the website sends
 
 
@@ -28,7 +29,7 @@ def _run(path, query, *values):
             db.execute("CREATE TABLE IF NOT EXISTS shop_items (id INTEGER PRIMARY KEY, kind TEXT, name TEXT, "
                        "about TEXT, price INTEGER, color1 TEXT, color2 TEXT, pattern TEXT, hidden INTEGER, author INTEGER)")
             columns = [column[1] for column in db.execute("PRAGMA table_info(shop_items)")]
-            for name, kind in (("image", "BLOB"), ("picture", "TEXT")):  # the upload, and its version
+            for name, kind in (("image", "BLOB"), ("picture", "TEXT"), ("stats", "TEXT")):  # the upload, and its version
                 if name not in columns:
                     db.execute(f"ALTER TABLE shop_items ADD COLUMN {name} {kind}")
             return db.execute(query, values).fetchall()
@@ -39,8 +40,30 @@ def rgb(color):
 
 
 def rows(path=None):
-    keys = ("id", "kind", "name", "about", "price", "color1", "color2", "pattern", "hidden", "picture")
+    keys = ("id", "kind", "name", "about", "price", "color1", "color2", "pattern", "hidden", "picture", "stats")
     return [dict(zip(keys, row)) for row in _run(path, f"SELECT {', '.join(keys)} FROM shop_items ORDER BY id")]
+
+
+def key_of(item):
+    """Weapons go by their name, which every weapon screen prints. The rest go by number."""
+    return item["name"].lower() if item["kind"] == "weapons" else f"x{item['id']}"
+
+
+def _arm(key, item):
+    from . import games
+    shots, accuracy, spread, lasts, level = json.loads(item["stats"])
+    games.WEAPONS[key] = (item["price"], shots, accuracy / 100, bool(spread))
+    games.DURABILITY[key], games.WEAPON_LEVELS[key] = lasts, level
+    games.WEAPON_NOTES[key] = item["about"]
+
+
+def weapon_stats(data):
+    """[shots, hit %, spread, hunts it lasts, level needed], or None if out of range."""
+    limits = (("shots", 1, 6), ("accuracy", 10, 95), ("spread", 0, 1), ("lasts", 1, 500), ("level", 0, 100))
+    values = [str(data.get(name) or 0) for name, _, _ in limits]
+    if all(v.isdigit() and low <= int(v) <= high for v, (_, low, high) in zip(values, limits)):
+        return [int(v) for v in values]
+    return None
 
 
 def read_picture(text, kind):
@@ -96,18 +119,21 @@ def load(path=None):
     # "off sale" used to be a column on the item itself
     for item in items:
         if item["hidden"] == 1:
-            set_sale(item["kind"], f"x{item['id']}", 0, path)
+            set_sale(item["kind"], key_of(item), 0, path)
             _run(path, "UPDATE shop_items SET hidden = 0 WHERE id = ?", item["id"])
     for item in items:
-        kind, key, code = item["kind"], f"x{item['id']}", f"{KINDS[item['kind']]}{item['id']}"
+        kind, key, code = item["kind"], key_of(item), f"{KINDS[item['kind']]}{item['id']}"
+        item_ids.IDS[code] = (kind, key)
+        item_ids.CODES[kind, key] = code
+        _unpack(item, path)
+        if kind == "weapons":
+            _arm(key, item)
+            continue
         catalog = cosmetics.KINDS[kind][0]
         entry = (item["name"], item["about"], item["price"])
         if kind == "backgrounds":
             entry += ((rgb(item["color1"]), rgb(item["color2"])), item["pattern"])
         catalog[key] = entry
-        _unpack(item, path)
-        item_ids.IDS[code] = (kind, key)
-        item_ids.CODES[kind, key] = code
     cosmetics.SALES.clear()
     cosmetics.SALES.update({(kind, key): (starts, until) for kind, key, starts, until
                             in _run(path, "SELECT kind, key, starts, until FROM shop_sales")})
@@ -151,7 +177,7 @@ def sale_times(data, released=None):
 
 def change_sale(data, path=None):
     item = (str(data.get("kind")), str(data.get("key")))
-    deleted = {(row["kind"], f"x{row['id']}") for row in rows(path) if row["hidden"] == 2}
+    deleted = {(row["kind"], key_of(row)) for row in rows(path) if row["hidden"] == 2}
     if item not in item_ids.CODES or item in cosmetics.STARTERS or item in deleted:
         return "That item can't be changed."
     starts, until, problem = sale_times(data, cosmetics.SALES.get(item, (None, None))[0])
@@ -166,9 +192,9 @@ def delete(data, path=None):
     item_id = str(data.get("id", ""))
     if not item_id.isdigit() or not _run(path, "SELECT 1 FROM shop_items WHERE id = ? AND hidden != 2", int(item_id)):
         return "That item was not found."
-    kind = _run(path, "SELECT kind FROM shop_items WHERE id = ?", int(item_id))[0][0]
+    kind, name = _run(path, "SELECT kind, name FROM shop_items WHERE id = ?", int(item_id))[0]
     _run(path, "UPDATE shop_items SET hidden = 2 WHERE id = ?", int(item_id))
-    set_sale(kind, f"x{item_id}", 0, path)
+    set_sale(kind, key_of({"kind": kind, "name": name, "id": item_id}), 0, path)
     load(path)
     return "Item deleted. Members who bought it keep it."
 
@@ -179,7 +205,7 @@ def listing():
     from .item_info import name_of
     from .shop import WEAPON_NOTES
     items = rows()
-    custom = {(item["kind"], f"x{item['id']}"): item for item in items}
+    custom = {(item["kind"], key_of(item)): item for item in items}
     result = []
     for kind, key in item_ids.IDS.values():
         if custom.get((kind, key), {}).get("hidden") == 2:
@@ -195,8 +221,11 @@ def listing():
                  "starts": starts, "until": until, "starter": (kind, key) in cosmetics.STARTERS}
         if (kind, key) in custom:
             entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern", "picture")})
-            if kind == "collectibles" and key in pictures.CUSTOM:
-                entry["thumb"] = _thumb(key)
+            if kind == "weapons":
+                entry["stats"] = json.loads(custom[kind, key]["stats"])
+            picture = f"x{custom[kind, key]['id']}"
+            if kind != "backgrounds" and picture in pictures.CUSTOM:
+                entry["thumb"] = _thumb(picture)
         result.append(entry)
     return result
 
@@ -220,10 +249,23 @@ def save(data, author, path=None, upload=None):
         pattern = "none"
     if pattern not in PATTERNS or not all(re.fullmatch("#[0-9a-f]{6}", color) for color in colors):
         return "That design isn't valid."
-    taken = {entry[0].lower(): key for key, entry in cosmetics.KINDS[kind][0].items()}
-    if taken.get(name.lower(), f"x{item_id}") != f"x{item_id}":
+    stats = None
+    if kind == "weapons":
+        from . import games
+        stats = weapon_stats(data)
+        if not stats or not re.fullmatch("[A-Za-z][A-Za-z ]*", name):
+            return "Use letters for the name and keep the weapon's numbers in range."
+        old_name = item_id.isdigit() and _run(path, "SELECT name FROM shop_items WHERE id = ?", int(item_id))
+        if old_name:
+            name = old_name[0][0]  # owners hold it by name, so it stays
+        taken = {} if old_name else {key: key for key in games.WEAPONS}
+        key = name.lower()
+    else:
+        taken = {entry[0].lower(): key for key, entry in cosmetics.KINDS[kind][0].items()}
+        key = f"x{item_id}"
+    if taken.get(name.lower(), key) != key:
         return "That name is not available. Choose another."
-    released = cosmetics.SALES.get((kind, f"x{item_id}"), (None, None))[0]
+    released = cosmetics.SALES.get((kind, key), (None, None))[0]
     starts, until, problem = sale_times(data, released)
     if problem:
         return problem
@@ -252,11 +294,13 @@ def save(data, author, path=None, upload=None):
                    "VALUES (?,?,?,?,?,?,?,?,?)", *values, kind, author)
     if not item_id:
         item_id = _run(path, "SELECT MAX(id) FROM shop_items")[0][0]
+    if stats:
+        _run(path, "UPDATE shop_items SET stats=? WHERE id=?", json.dumps(stats), int(item_id))
     if image:
         _run(path, "UPDATE shop_items SET image=?, picture=? WHERE id=?",
              image, hashlib.sha1(image).hexdigest()[:12], int(item_id))
     elif look in ("colors", "none"):
         _run(path, "UPDATE shop_items SET image=NULL, picture=NULL WHERE id=?", int(item_id))
-    set_sale(kind, f"x{item_id}", until, path, starts)
+    set_sale(kind, key if kind == "weapons" else f"x{item_id}", until, path, starts)
     load(path)
     return f"Saved {name}."

@@ -4,7 +4,7 @@ import math
 
 from PIL import Image
 
-from . import pictures
+from . import item_ids, pictures
 from .hunt_art import INK, S
 from .kitchen_art import H, W, KitchenPen, _gradient, _soft
 from .tool_art import draw_tool
@@ -97,6 +97,13 @@ async def picture(category, key, member, guild, wallet, level=None):
     """
     if category == "kitchen":
         return draw_tool(key, level or wallet.get("upgrades", {}).get(key, 1))
+    code = item_ids.CODES.get((category, key), "")
+    if code.startswith("cw"):  # a staff weapon shows its uploaded level card
+        data = io.BytesIO()
+        with Image.open(pictures.path("x" + code[2:])) as source:
+            source.save(data, "PNG")
+        data.seek(0)
+        return data
     if category in DRAWINGS:
         return draw_gear(category, key)
     if category == "collectibles" and key in pictures.CUSTOM:
