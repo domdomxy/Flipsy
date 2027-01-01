@@ -222,7 +222,48 @@ def charm(a):
         a.gem(400, 96, 13)
 
 
-TOOLS = {"pot": pot, "stove": stove, "chopsticks": chopsticks, "wok": wok, "knife": knife,
+def _wheel(a, x, y, r):
+    a.oval((x - r, y - r, x + r, y + r), (INK, INK))
+    a.oval((x - r + 9, y - r + 9, x + r - 9, y + r - 9), (a.light, a.dark))
+
+
+def bicycle(a):
+    for x in (300, 500):
+        _wheel(a, x, 228, 58)
+    a.line([(300, 228), (362, 150), (452, 150), (400, 228), (300, 228)], a.trim, 10)
+    a.line([(400, 228), (350, 128)], a.trim, 10)
+    a.line([(500, 228), (444, 118), (480, 108)], a.trim, 10)
+    a.box((326, 116, 376, 132), 8, (a.wood, INK))
+
+
+def scooter(a):
+    a.box((290, 170, 420, 240), 30, (a.light, a.dark))
+    a.box((380, 214, 490, 236), 8, (a.light, a.dark))
+    a.line([(492, 232), (458, 110), (428, 104)], a.dark, 14)
+    a.box((300, 148, 392, 174), 10, (a.wood, INK))
+    for x in (320, 500):
+        _wheel(a, x, 248, 38)
+
+
+def gps(a):
+    a.box((338, 62, 462, 292), 20, (a.light, a.dark))
+    a.box((350, 84, 450, 262), 6, ((214, 236, 220), (160, 200, 176)))
+    a.line([(366, 246), (366, 200), (420, 180), (408, 132)], a.trim, 9)
+    a.oval((386, 100, 430, 144), (a.trim, a.trim))
+    a.oval((400, 114, 416, 130), ((255, 250, 240), (214, 206, 196)))
+
+
+def car(a):
+    a.poly([(326, 170), (356, 112), (456, 112), (500, 170)], (a.light, a.dark))
+    a.poly([(352, 166), (372, 128), (408, 128), (408, 166)], ((200, 230, 245), (130, 170, 200)))
+    a.poly([(422, 166), (422, 128), (446, 128), (474, 166)], ((200, 230, 245), (130, 170, 200)))
+    a.box((268, 164, 536, 236), 26, (a.light, a.dark))
+    a.box((506, 180, 532, 198), 5, ((255, 240, 170), (220, 170, 60)))
+    for x in (330, 474):
+        _wheel(a, x, 238, 36)
+
+
+TOOLS = {"bicycle": bicycle, "scooter": scooter, "gps": gps, "car": car, "pot": pot, "stove": stove, "chopsticks": chopsticks, "wok": wok, "knife": knife,
          "bag": bag, "charm": charm}
 
 

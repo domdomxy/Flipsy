@@ -48,7 +48,7 @@ def facts(wallet, category, key):
             after = f"drops to level {level - 1}" if level > 1 else "breaks"
             lasts = f"{kitchen.uses_left(wallet, key)} {unit} until it {after}"
         else:
-            lasts = f"{' / '.join(map(str, kitchen.TOOL_USES[key]))} {unit} at levels 1 / 2 / 3"
+            lasts = f"{' / '.join(map(str, kitchen.TOOL_USES[key][:len(prices)]))} {unit} at levels {' / '.join(str(n) for n in range(1, len(prices) + 1))}"
         effect = effect[0].upper() + effect[1:]
         if key == "stove":
             effect = "13% shorter cooking cooldown"
@@ -64,7 +64,7 @@ def card(ctx, wallet, offer, category):
     if category == "weapons":
         about = offer.detail.split("\n")[0]
     elif category == "kitchen":
-        kind, use = ("Delivery gear", "delivery") if key == "bag" else ("A kitchen tool", "dish you cook")
+        kind, use = ("Delivery gear", "delivery") if key in kitchen.delivery_tools() else ("A kitchen tool", "dish you cook")
         about = f"{kind}. It works as soon as you own it and wears out a little with every {use}."
     else:
         about = offer.detail

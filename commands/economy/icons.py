@@ -11,6 +11,7 @@ ITEMS = {
     # kitchen tools
     "pot": "\U0001F372", "stove": "\U0001F525", "chopsticks": "\U0001F962", "wok": "\U0001F958",
     "knife": "\U0001F52A", "bag": "\U0001F392", "charm": "\U0001F408",
+    "bicycle": "\U0001F6B2", "scooter": "\U0001F6F5", "gps": "\U0001F4CD", "car": "\U0001F697",
     # dishes
     "Plain Ramen": "\U0001F35C", "Miso Bowl": "\U0001F963", "Cup Noodles": "\U0001F964",
     "Egg Noodles": "\U0001F95A", "Veggie Udon": "\U0001F96C", "Spicy Tantanmen": "\U0001F336\uFE0F",

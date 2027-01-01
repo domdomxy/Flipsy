@@ -83,7 +83,7 @@ class HuntView(discord.ui.LayoutView):
         self.cog.wallets.set_choice(self.ctx.guild.id, self.ctx.author.id, "hunt_area", chosen)
         fresh = self.hunt.turns == HUNT_TURNS and self.hunt.shots == WEAPONS[self.hunt.weapon][1]
         if fresh and self.hunt.state == "playing":
-            self.hunt = Hunt(self.hunt.weapon, level=self.econ_level, area=chosen)
+            self.hunt = Hunt(self.hunt.weapon, level=self.econ_level, area=chosen, weapon_level=self.hunt.weapon_level)
             file = self.draw()
             await interaction.response.edit_message(view=self, attachments=[file], allowed_mentions=NO_PINGS)
             return
@@ -160,8 +160,10 @@ class Hunting(EconomyCog):
         self.hunting.add(key)
         try:
             econ_level = self.economy_level(ctx)
-            chosen_area = self.wallets.wallet(ctx.guild.id, ctx.author.id).get("hunt_area")
-            view = HuntView(self, ctx, Hunt(weapon, level=econ_level, area=chosen_area), left, econ_level)
+            wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
+            chosen_area = wallet.get("hunt_area")
+            view = HuntView(self, ctx, Hunt(weapon, level=econ_level, area=chosen_area,
+                                            weapon_level=wallet.get("weapon_levels", {}).get(weapon, 1)), left, econ_level)
             file = view.draw()
             view.message = await ctx.send(view=view, file=file, allowed_mentions=NO_PINGS)
         except Exception:

@@ -15,6 +15,8 @@ def merge_wallets(wallets):
         weapons=list(dict.fromkeys(name for w in wallets for name in w["weapons"])),
         dishes=list(dict.fromkeys(name for w in wallets for name in w["dishes"])),
         trophies={}, uses={}, upgrades={},
+        weapon_levels={key: max(w.get("weapon_levels", {}).get(key, 1) for w in wallets)
+                       for w in wallets for key in w.get("weapon_levels", {})},
         tool_uses={key: max(w.get("tool_uses", {}).get(key, 0) for w in wallets)
                    for w in wallets for key in w.get("tool_uses", {})}, xp=sum(w["xp"] for w in wallets),
     )

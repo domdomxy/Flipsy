@@ -22,6 +22,17 @@ WEAPONS = {
 }
 # How many hunts a bought weapon lasts. The free slingshot never breaks.
 DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 20}
+WEAPON_UPGRADES = {}  # weapon: prices of level 2 and up (staff weapons only)
+
+
+def durability(weapon, level=1):
+    return DURABILITY[weapon] * (1 + 2 * level) // 3
+
+
+def accuracy_at(weapon, level=1):
+    return min(0.95, WEAPONS[weapon][2] + 0.05 * (level - 1))
+
+
 WEAPON_LEVELS = {"slingshot": 0, "bow": 0, "shotgun": 3, "rifle": 6}
 # name: (how often it appears, pay, chance it moves after your turn)
 ANIMALS = {
@@ -64,10 +75,12 @@ def hunt_area(level, chosen=None):
 
 
 class Hunt:
-    def __init__(self, weapon, rng=random, level=0, area=None):
+    def __init__(self, weapon, rng=random, level=0, area=None, weapon_level=1):
         self.rng = rng
         self.weapon = weapon
         _, self.shots, self.accuracy, self.spread = WEAPONS[weapon]
+        self.weapon_level = weapon_level
+        self.accuracy = accuracy_at(weapon, weapon_level)
         self.area, self.pay_multiplier, pool = hunt_area(level, area)
         self.animal = rng.choices(pool, [ANIMALS[a][0] for a in pool])[0]
         self.aim = (COLUMNS // 2, ROWS // 2)

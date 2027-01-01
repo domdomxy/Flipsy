@@ -54,12 +54,17 @@ UPGRADES = {
     "knife": ("Chef's knife", "+10% cooking pay", (3000, 7000, 15000)),
     "bag": ("Insulated bag", "+10% delivery pay", (4000, 9000, 18000)),
     "charm": ("Lucky cat", "+4% chance of double cooking pay", (6000, 14000, 28000)),
+    "bicycle": ("Bicycle", "8% shorter delivery wait", (600, 1800, 4500)),
+    "scooter": ("Scooter", "8% shorter delivery wait", (3000, 7500, 15000)),
+    "gps": ("Phone GPS", "+5% chance of double delivery pay", (5000, 11000, 22000)),
+    "car": ("Delivery car", "+10% delivery pay", (12000, 25000, 50000)),
 }
 # How long each level lasts. Deliveries are far rarer than cooks, so the bag counts in smaller numbers.
-TOOL_USES = {key: (150, 250, 400) for key in UPGRADES} | {"bag": (30, 50, 80)}
-TOOL_UNIT = {"bag": "deliveries"}
+TOOL_USES = {key: (150, 250, 400) for key in UPGRADES} | {key: (30, 50, 80) for key in ("bag", "bicycle", "scooter", "gps", "car")}
+TOOL_UNIT = {key: "deliveries" for key in ("bag", "bicycle", "scooter", "gps", "car")}
+DELIVERY_EFFECTS = ("bag", "ride", "tip")
 COOKING_TOOLS = ("pot", "stove", "chopsticks", "wok", "knife", "charm")
-UPGRADE_LEVELS = {"pot": 0, "stove": 1, "chopsticks": 2, "wok": 4, "knife": 6, "bag": 8, "charm": 10}
+UPGRADE_LEVELS = {"pot": 0, "stove": 1, "chopsticks": 2, "wok": 4, "knife": 6, "bag": 8, "charm": 10, "bicycle": 0, "scooter": 2, "gps": 4, "car": 7}
 
 
 def unlocked_kitchens(level):
@@ -78,9 +83,10 @@ def kitchen_for(level, chosen=None):
     return name, mult
 
 
-def deliver_wait(place):
+def deliver_wait(place, levels=None):
     """Seconds of rest after delivering to this place."""
-    return 60 * DELIVER_MINUTES.get(place, DEFAULT_DELIVER_MINUTES)
+    faster = max(0.4, 1 - 0.08 * power(levels or {}, "ride"))  # never under 40% of the wait
+    return round(60 * DELIVER_MINUTES.get(place, DEFAULT_DELIVER_MINUTES) * faster)
 
 
 def unlocked_places(level):
@@ -175,7 +181,12 @@ def daily_reward(last_claim, streak, now):
     return streak, reward
 
 
-EFFECTS = {}  # staff tool: the built-in tool whose effect it adds to
+# tool: the effect it adds to (a built-in tool's key, "ride" or "tip")
+EFFECTS = {"bicycle": "ride", "scooter": "ride", "gps": "tip", "car": "bag"}
+
+
+def delivery_tools():
+    return ("bag", *(key for key, effect in EFFECTS.items() if effect in DELIVERY_EFFECTS))
 
 
 def power(levels, base):

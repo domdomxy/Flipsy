@@ -43,7 +43,13 @@ def weapon_offers(wallet):
         lasts = games.DURABILITY.get(key)
         detail = (f"{WEAPON_NOTES[key]}.\n-# {shots} shots · {accuracy:.0%} hit chance · "
                   f"{f'lasts {lasts} hunts' if lasts else 'never breaks'}")
-        if key == wallet["weapon"]:
+        level = wallet.get("weapon_levels", {}).get(key, 1)
+        more = games.WEAPON_UPGRADES.get(key, ())
+        if more:
+            detail += f" · level {level}/{len(more) + 1}"
+        if key == wallet["weapon"] and level <= len(more) and cosmetics.on_sale("weapons", key):
+            yield Offer(key, key.title(), detail, f"Level {level + 1} for {more[level - 1]:,} coins", more[level - 1], "buy")
+        elif key == wallet["weapon"]:
             left = wallet["uses"].get(key)
             yield Offer(key, key.title(), detail, f"Equipped, {left} hunts left" if left else "Equipped")
         elif key in wallet["weapons"]:
@@ -111,7 +117,11 @@ def offers(wallet, category):
 def purchase(wallets, guild_id, user_id, category, key):
     """Buy (and equip, for weapons/cosmetics). Raises EconomyError when refused."""
     if category == "weapons":
-        wallets.arm(guild_id, user_id, key)
+        wallet = wallets.wallet(guild_id, user_id)
+        if wallet["weapon"] == key and games.WEAPON_UPGRADES.get(key):
+            wallets.upgrade_weapon(guild_id, user_id, key)
+        else:
+            wallets.arm(guild_id, user_id, key)
     elif category in cosmetics.KINDS:
         wallets.buy_cosmetic(guild_id, user_id, category, key)
     else:

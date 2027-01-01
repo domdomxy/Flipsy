@@ -92,7 +92,7 @@ def cooldowns_page(embed, wallet):
     now = time.time()
     waits = (
         ("Daily", kitchen.daily_ready(wallet["daily_at"])),
-        ("Deliver", wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"))),
+        ("Deliver", wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"), wallet["upgrades"])),
         ("Cook", wallet["cooked_at"] + kitchen.cook_wait(wallet["upgrades"])),
         ("Hunt", wallet["hunted_at"] + HUNT_WAIT),
     )

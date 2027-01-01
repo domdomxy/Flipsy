@@ -16,7 +16,7 @@ from . import cosmetics, item_ids, pictures
 
 PATTERNS = ("none", "dots", "grid", "waves", "noodles", "naruto", "bowls", "stars")
 KINDS = {"backgrounds": "cb", "collectibles": "ci", "weapons": "cw", "kitchen": "ck"}  # kind: ID prefix
-SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512), "weapons": (800, 340), "kitchen": (800, 1020)}  # tools: three level cards, stacked  # the website crops to these shapes
+SIZES = {"backgrounds": (1200, 352), "collectibles": (512, 512), "weapons": (800, 340), "kitchen": (800, 340)}  # gear: one card per level, stacked  # the website crops to these shapes
 UPLOAD_LIMIT = 400_000  # characters of the data URL the website sends
 
 
@@ -51,7 +51,8 @@ def key_of(item):
 
 def _arm(key, item):
     from . import games
-    shots, accuracy, spread, lasts, level = json.loads(item["stats"])
+    shots, accuracy, spread, lasts, level, *more = json.loads(item["stats"])
+    games.WEAPON_UPGRADES[key] = tuple(more[0]) if more else ()
     games.WEAPONS[key] = (item["price"], shots, accuracy / 100, bool(spread))
     games.DURABILITY[key], games.WEAPON_LEVELS[key] = lasts, level
     games.WEAPON_NOTES[key] = item["about"]
@@ -59,24 +60,46 @@ def _arm(key, item):
 
 def _tool(key, item):
     from . import kitchen
-    effect, second, third, uses, level = json.loads(item["stats"])
-    kitchen.UPGRADES[key] = (item["name"], item["about"], (item["price"], second, third))
-    kitchen.TOOL_USES[key] = (uses, uses * 5 // 3, uses * 8 // 3)
+    effect, prices, uses, level = tool_fields(json.loads(item["stats"]))
+    kitchen.UPGRADES[key] = (item["name"], item["about"], (item["price"], *prices))
+    # always five, so an owner stays valid if staff lower the number of levels
+    kitchen.TOOL_USES[key] = tuple(uses * n // 3 for n in (3, 5, 8, 11, 14))
     kitchen.UPGRADE_LEVELS[key], kitchen.EFFECTS[key] = level, effect
-    if effect == "bag":
+    if effect in kitchen.DELIVERY_EFFECTS:
         kitchen.TOOL_UNIT[key] = "deliveries"
     elif key not in kitchen.COOKING_TOOLS:
         kitchen.COOKING_TOOLS += (key,)
 
 
+def tool_fields(stats):
+    """[effect, later prices, uses, level]. Tools saved before level choice had two loose prices."""
+    if isinstance(stats[1], int):
+        effect, second, third, uses, level = stats
+        return [effect, [second, third], uses, level]
+    return stats
+
+
+def later_prices(data):
+    """Prices of level 2 and up from "levels" (1 to 5) and "prices", or None."""
+    levels, prices = str(data.get("levels") or 1), [p for p in str(data.get("prices", "")).split(",") if p]
+    if levels.isdigit() and 1 <= int(levels) <= 5 and len(prices) == int(levels) - 1 and all(
+            p.isdigit() and 1 <= int(p) <= 10_000_000 for p in prices):
+        return [int(p) for p in prices]
+    return None
+
+
+def levels_of(kind, stats):
+    if kind == "kitchen":
+        return len(tool_fields(stats)[1]) + 1
+    return len(stats[5]) + 1 if len(stats) > 5 else 1
+
+
 def tool_stats(data):
-    """[effect, level 2 price, level 3 price, uses at level 1, level needed], or None."""
-    effect = data.get("effect")
-    values = [str(data.get(name) or 0) for name in ("price2", "price3", "uses", "level")]
-    limits = ((1, 10_000_000), (1, 10_000_000), (1, 1000), (0, 100))
-    if effect in ("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm") and all(
-            v.isdigit() and low <= int(v) <= high for v, (low, high) in zip(values, limits)):
-        return [effect, *map(int, values)]
+    effect, prices = data.get("effect"), later_prices(data)
+    uses, level = str(data.get("uses") or 0), str(data.get("level") or 0)
+    if effect in ("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm", "ride", "tip") and prices is not None \
+            and uses.isdigit() and 1 <= int(uses) <= 1000 and level.isdigit() and int(level) <= 100:
+        return [effect, prices, int(uses), int(level)]
     return None
 
 
@@ -89,7 +112,7 @@ def weapon_stats(data):
     return None
 
 
-def read_picture(text, kind):
+def read_picture(text, kind, levels=1):
     """The website's cropped picture as a clean JPEG of the right size, or None if it isn't one."""
     found = re.fullmatch(r"data:image/jpeg;base64,([A-Za-z0-9+/]+={0,2})", str(text))
     if not found or len(text) > UPLOAD_LIMIT:
@@ -99,7 +122,7 @@ def read_picture(text, kind):
             if source.width * source.height > 4_000_000:
                 return None
             output = io.BytesIO()
-            ImageOps.fit(source.convert("RGB"), SIZES[kind], Image.Resampling.LANCZOS).save(output, "JPEG", quality=90)
+            ImageOps.fit(source.convert("RGB"), (SIZES[kind][0], SIZES[kind][1] * levels), Image.Resampling.LANCZOS).save(output, "JPEG", quality=90)
     except (OSError, ValueError):
         return None
     return output.getvalue()
@@ -286,10 +309,13 @@ def listing():
         starts, until = cosmetics.SALES.get((kind, key), (None, None))
         entry = {"kind": kind, "key": key, "name": name_of(kind, key), "about": about, "price": price,
                  "starts": starts, "until": until, "starter": (kind, key) in cosmetics.STARTERS}
+        if kind == "kitchen":
+            entry["delivery"] = key in kitchen.delivery_tools()
         if (kind, key) in custom:
             entry.update({k: custom[kind, key][k] for k in ("id", "color1", "color2", "pattern", "picture")})
             if kind in ("weapons", "kitchen"):
-                entry["stats"] = json.loads(custom[kind, key]["stats"])
+                stats = json.loads(custom[kind, key]["stats"])
+                entry["stats"] = tool_fields(stats) if kind == "kitchen" else stats
             picture = f"x{custom[kind, key]['id']}"
             if kind != "backgrounds" and picture in pictures.CUSTOM:
                 entry["thumb"] = _thumb(picture)
@@ -319,14 +345,15 @@ def save(data, author, path=None, upload=None):
     stats = None
     if kind == "weapons":
         from . import games
-        stats = weapon_stats(data)
-        if not stats or not re.fullmatch("[A-Za-z][A-Za-z ]*", name):
+        stats, prices = weapon_stats(data), later_prices(data)
+        if not stats or prices is None or not re.fullmatch("[A-Za-z][A-Za-z ]*", name):
             return "Use letters for the name and keep the weapon's numbers in range."
         old_name = item_id.isdigit() and _run(path, "SELECT name FROM shop_items WHERE id = ?", int(item_id))
         if old_name:
             name = old_name[0][0]  # owners hold it by name, so it stays
         taken = {} if old_name else {key: key for key in games.WEAPONS}
         key = name.lower()
+        stats = [*stats, prices]
     elif kind == "kitchen":
         from . import kitchen
         stats = tool_stats(data)
@@ -346,13 +373,18 @@ def save(data, author, path=None, upload=None):
     if not item_id and starts is None:
         starts = int(time.time())  # a new item is released as it is added
     old = None
+    levels = levels_of(kind, stats) if stats else 1
     if item_id:
         found = item_id.isdigit() and _run(
             path, "SELECT picture FROM shop_items WHERE id = ? AND kind = ? AND hidden != 2", int(item_id), kind)
         if not found:
             return "That item was not found."
         old = found[0][0]
-    image = read_picture(upload, kind) if upload else None
+        if stats and not upload:
+            before = _run(path, "SELECT stats FROM shop_items WHERE id = ?", int(item_id))[0][0]
+            if levels_of(kind, json.loads(before)) != levels:
+                return "Upload a card for every level when you change the number of levels."
+    image = read_picture(upload, kind, levels) if upload else None
     if upload and image is None:
         return "That picture couldn't be read. Use a PNG, JPEG or WebP image."
     if look == "image":

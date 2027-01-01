@@ -99,22 +99,17 @@ async def picture(category, key, member, guild, wallet, level=None):
     Tools show the level owned, or `level` to preview another one.
     """
     code = item_ids.CODES.get((category, key), "")
-    if code.startswith("ck"):  # cut this level's card out of the stacked upload
+    if code.startswith(("ck", "cw")):  # cut this level's card out of the stacked upload
+        owned = wallet.get("upgrades" if category == "kitchen" else "weapon_levels", {}).get(key)
         data = io.BytesIO()
         with Image.open(pictures.path("x" + code[2:])) as source:
-            top = H * ((level or wallet.get("upgrades", {}).get(key) or 1) - 1)
+            top = H * (min(level or owned or 1, source.height // H) - 1)
             source.crop((0, top, W, top + H)).save(data, "PNG")
         data.seek(0)
         return data
     if category == "kitchen":
         return draw_tool(key, level or wallet.get("upgrades", {}).get(key, 1))
     code = item_ids.CODES.get((category, key), "")
-    if code.startswith("cw"):  # a staff weapon shows its uploaded level card
-        data = io.BytesIO()
-        with Image.open(pictures.path("x" + code[2:])) as source:
-            source.save(data, "PNG")
-        data.seek(0)
-        return data
     if category in DRAWINGS:
         return draw_gear(category, key)
     if category == "collectibles" and key in pictures.CUSTOM:

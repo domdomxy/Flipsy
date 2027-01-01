@@ -133,16 +133,18 @@ class Wallets:
 
     def deliver(self, guild_id, user_id, now, rng=random):
         def action(db, wallet):
-            ready = wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"))
+            ready = wallet["delivered_at"] + kitchen.deliver_wait(wallet.get("delivered_to"), wallet["upgrades"])
             if now < ready:
-                raise EconomyError(f"Your scooter needs a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
+                raise EconomyError(f"You need a rest. Deliver again <t:{int(ready) + 1}:R>.", until=ready)
             econ_level = ranks.level_of(wallet["xp"])
             place, pay = kitchen.deliver_place(econ_level, rng, chosen=wallet.get("deliver_place"))
             pay = round(pay * (1 + 0.10 * kitchen.power(wallet["upgrades"], "bag")))
+            if rng.random() < 0.05 * kitchen.power(wallet["upgrades"], "tip"):
+                pay *= 2
             wallet["delivered_at"], wallet["delivered_to"] = now, place
             wallet["balance"] += pay
             ranks.gain(wallet, ranks.DELIVER_XP)
-            kitchen.wear(wallet, ("bag", *(k for k, e in kitchen.EFFECTS.items() if e == "bag")))
+            kitchen.wear(wallet, kitchen.delivery_tools())
             return pay, wallet["balance"], place
         return self._change(guild_id, user_id, action)
 
@@ -177,6 +179,21 @@ class Wallets:
             return price
         return self._change(guild_id, user_id, action)
 
+    def upgrade_weapon(self, guild_id, user_id, weapon):
+        def action(db, wallet):
+            prices = games.WEAPON_UPGRADES.get(weapon, ())
+            level = wallet.setdefault("weapon_levels", {}).get(weapon, 1)
+            if weapon not in wallet["weapons"] or level > len(prices):
+                raise EconomyError("That weapon has no higher level.")
+            if not cosmetics.on_sale("weapons", weapon):
+                raise EconomyError("That is no longer on sale.")
+            if wallet["balance"] < prices[level - 1]:
+                raise EconomyError(f"You need {kitchen.coins(prices[level - 1] - wallet['balance'])} more for that.")
+            wallet["balance"] -= prices[level - 1]
+            wallet["weapon_levels"][weapon] = level + 1
+            wallet["uses"][weapon] = games.durability(weapon, level + 1)
+        return self._change(guild_id, user_id, action)
+
     def start_hunt(self, guild_id, user_id, now):
         def action(db, wallet):
             ready = wallet["hunted_at"] + games.HUNT_WAIT
@@ -185,9 +202,12 @@ class Wallets:
             weapon = wallet["weapon"]
             if weapon not in games.DURABILITY:
                 return weapon, None
-            left = wallet["uses"].get(weapon, games.DURABILITY[weapon]) - 1
+            left = wallet["uses"].get(weapon, games.durability(weapon, wallet.get("weapon_levels", {}).get(weapon, 1))) - 1
             if left > 0:
                 wallet["uses"][weapon] = left
+            elif wallet.get("weapon_levels", {}).get(weapon, 1) > 1:  # worn out: drop a level
+                wallet["weapon_levels"][weapon] -= 1
+                wallet["uses"][weapon] = games.durability(weapon, wallet["weapon_levels"][weapon])
             else:  # worn out: this is its last hunt
                 wallet["uses"].pop(weapon, None)
                 wallet["weapons"].remove(weapon)
@@ -239,6 +259,7 @@ class Wallets:
                 seller["weapons"].remove(item)
                 buyer["weapons"].append(item)
                 buyer["uses"][item] = seller["uses"].pop(item, games.DURABILITY[item])
+                buyer.setdefault("weapon_levels", {})[item] = seller.get("weapon_levels", {}).pop(item, 1)
                 if seller["weapon"] == item:
                     seller["weapon"] = "slingshot"
             else:

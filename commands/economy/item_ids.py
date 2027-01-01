@@ -5,7 +5,7 @@ Codes are written out so they never move: give a new item the next number of its
 # code: (shop category, item key)
 IDS = {
     **{f"w{n}": ("weapons", key) for n, key in enumerate(("slingshot", "bow", "shotgun", "rifle"), 1)},
-    **{f"k{n}": ("kitchen", key) for n, key in enumerate(("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm"), 1)},
+    **{f"k{n}": ("kitchen", key) for n, key in enumerate(("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm", "bicycle", "scooter", "gps", "car"), 1)},
     **{f"b{n}": ("backgrounds", key) for n, key in enumerate((
         "default", "sunset", "ocean", "neon", "crimson", "royal", "galaxy", "broth", "naruto", "stall",
         "ramen", "jiro", "wave", "earthrise", "pillars", "cliffs", "fuji", "starry",

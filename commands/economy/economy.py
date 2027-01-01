@@ -375,7 +375,7 @@ class Economy(EconomyCog):
         result = await self.attempt(ctx, self.wallets.deliver, ctx.author.id, now)
         if result:
             pay, balance, place = result
-            ready = now + kitchen.deliver_wait(place)
+            ready = now + kitchen.deliver_wait(place, self.wallets.wallet(ctx.guild.id, ctx.author.id)["upgrades"])
             embed = make_embed(ctx, place, "Order dropped off.", "brand")
             embed.set_author(name=ctx.author.display_name, icon_url=ctx.author.display_avatar.url)
             embed.add_field(name="Earned", value=coins(pay))
