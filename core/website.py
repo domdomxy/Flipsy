@@ -1,33 +1,7 @@
-"""Website links inside replies, only where the website adds something to the answer."""
+"""The website link shown by `help <command>`."""
 import discord
 
 WEBSITE = "https://flipsy-website.vercel.app"
-
-# command or group -> (path, link text, subcommands that get it; None means all, "" is the command itself)
-# "{id}" is the server, so those links are left out of direct messages.
-PAGES = {
-    "help": ("/commands", "Browse all commands on the website", None),
-    "ping": ("/status", "View live status and ping history", None),
-    "profile": ("/dashboard/member/{id}", "Open your profile on the website", None),
-    "cooldowns": ("/dashboard/member/{id}/reminders", "Set reminders for these cooldowns", None),
-    "shop": ("/dashboard/member/{id}/backgrounds/rank", "Preview and buy backgrounds", None),
-    "leaderboard": ("/dashboard/member/{id}/backgrounds/leaderboard", "Pick your leaderboard background", None),
-    "remind": ("/dashboard/member/{id}/reminders", "See or cancel reminders on the website", None),
-    "reminders": ("/dashboard/member/{id}/reminders", "See or cancel reminders on the website", None),
-    "prefix": ("/dashboard/{id}/prefix", "Change the prefix on the website", None),
-    "command": ("/dashboard/{id}/commands", "Manage command switches on the website", None),
-    "message": ("/dashboard/{id}/embeds", "Open the message builder with live preview", {""}),
-    "ticket": ("/dashboard/{id}/tickets/setup", "Set up tickets on the website", {""}),
-    "tag": ("/dashboard/{id}/tags", "Create or edit tags on the website", {"list"}),
-    "trigger": ("/dashboard/{id}/triggers", "Add or edit triggers on the website", None),
-    "follow": ("/dashboard/{id}/follows", "Manage followed accounts on the website", None),
-    "modlog": ("/dashboard/{id}/moderation/logs", "Set up mod logs on the website", None),
-    "antispam": ("/dashboard/{id}/moderation/antispam", "Fine-tune anti-spam on the website", None),
-    "antiraid": ("/dashboard/{id}/moderation/antiraid", "Fine-tune anti-raid on the website", None),
-}
-# Their pages only open for people who can manage the server
-ADMIN = {"prefix", "command", "message", "ticket", "tag", "trigger", "follow", "modlog", "antispam", "antiraid"}
-
 
 def dashboard(page):
     return f"{WEBSITE}/dashboard/{page}"
@@ -37,38 +11,19 @@ def markdown(text, path):
     return f"[{text}](<{WEBSITE}{path}>)"
 
 
-def help_link(category=None, command=None):
-    """The commands page, opened on the command or category being read about."""
-    if command:
-        return markdown("Try this command on the website", f"/commands#{command.replace(' ', '-')}")
-    if category and category != "welcome":
-        return markdown(f"See all {category} commands on the website", f"/commands#{category}")
-    return markdown(PAGES["help"][1], "/commands")
+def help_link(command):
+    """The commands page, opened on the command being read about."""
+    return markdown("Try this command on the website", f"/commands#{command.replace(' ', '-')}")
 
 
 def website_link(ctx):
-    """The markdown link for this reply, or None."""
-    if ctx.command is None:
-        return None
-    root, _, sub = ctx.command.qualified_name.partition(" ")
-    path, text, subcommands = PAGES.get(root, (None, None, None))
-    if path is None or (subcommands is not None and sub.split(" ")[0] not in subcommands):
+    """Only `help <command>` carries a website link; other replies have none."""
+    if ctx.command is None or ctx.command.qualified_name != "help":
         return None
     asked = getattr(ctx, "kwargs", None) or {}
-    if root == "help":
-        topic = " ".join(str(asked.get("topic") or "").lower().split()).removeprefix("/")
-        command = ctx.bot.get_command(topic) if topic else None
-        return help_link(topic if command is None and topic.isalpha() else None,
-                         command and command.qualified_name)
-    if root == "profile" and asked.get("member") not in (None, ctx.author):
-        return None  # the page shows your own profile, not theirs
-    if "{id}" in path:
-        if ctx.guild is None:
-            return None
-        if root in ADMIN and not getattr(getattr(ctx.author, "guild_permissions", None), "manage_guild", False):
-            return None
-        path = path.format(id=ctx.guild.id)
-    return markdown(text, path)
+    topic = " ".join(str(asked.get("topic") or "").lower().split()).removeprefix("/")
+    command = ctx.bot.get_command(topic) if topic else None
+    return help_link(command.qualified_name) if command else None
 
 
 def place(text, link):

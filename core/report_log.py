@@ -107,8 +107,7 @@ async def notify(bot, report_id):
     if not report or not STATUS[report["status"]][2]:
         return
     label, colour, outcome = STATUS[report["status"]]
-    embed = discord.Embed(title=f"Report {report_id}: {label}", colour=colour,
-                          url=dashboard(f"report/{report_id}"), description=outcome.format(kind=report["kind"]))
+    embed = discord.Embed(title=f"Report {report_id}: {label}", colour=colour, description=outcome.format(kind=report["kind"]))
     embed.add_field(name=f"Reported {report['kind']}", value=clean(report["name"], 100) or f"`{report['target']}`")
     when = "Review started" if report["status"] == "review" else "Decided"
     embed.add_field(name=when, value=f"<t:{int(time.time())}:D>")

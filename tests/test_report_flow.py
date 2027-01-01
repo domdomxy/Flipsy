@@ -41,4 +41,4 @@ class ReportFlowTests(unittest.IsolatedAsyncioTestCase):
         self.bot.get_user.return_value = user
         await report_log.notify(self.bot, "R-1")
         self.bot.get_user.assert_called_with(3)
-        self.assertTrue(user.send.await_args.kwargs["embed"].url.endswith("/dashboard/report/R-1"))
+        self.assertIsNone(user.send.await_args.kwargs["embed"].url)

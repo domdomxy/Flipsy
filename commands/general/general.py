@@ -7,7 +7,6 @@ from discord.ext import commands
 
 from core.config import NOODLECORE_INVITE, NOODLECORE_URL, SUPPORT_INVITE
 from core.ui import bot_name, make_embed, reply
-from core.website import WEBSITE
 
 from ..catalog import meta
 
@@ -73,7 +72,7 @@ class General(commands.Cog):
         embed.add_field(name="Library", value=f"discord.py {discord.__version__}")
 
         links = discord.ui.View()
-        for label, url in (("Add to server", INVITE_URL), ("Website", WEBSITE), ("Support server", SUPPORT_INVITE),
+        for label, url in (("Add to server", INVITE_URL), ("Support server", SUPPORT_INVITE),
                            ("NoodleCore", NOODLECORE_URL)):
             links.add_item(discord.ui.Button(label=label, url=url))
         links.add_item(discord.ui.Button(label="NoodleCore Discord", url=NOODLECORE_INVITE, row=1))

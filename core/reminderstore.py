@@ -1,5 +1,6 @@
 """Waiting reminders, saved in SQLite so restarts keep them."""
 import sqlite3
+import time
 from contextlib import closing
 
 from .config import REMINDERS_DATABASE
@@ -10,6 +11,8 @@ class ReminderStore:
         self.path = path
         self._run("CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                   "user_id INTEGER, channel_id INTEGER, text TEXT, due REAL)")
+        if "created" not in [column[1] for column in self._run("PRAGMA table_info(reminders)")]:
+            self._run("ALTER TABLE reminders ADD COLUMN created REAL")  # older reminders have none
         if "dm" not in [column[1] for column in self._run("PRAGMA table_info(reminders)")]:
             self._run("ALTER TABLE reminders ADD COLUMN dm INTEGER NOT NULL DEFAULT 0")
 
@@ -19,15 +22,15 @@ class ReminderStore:
                 return db.execute(query, parameters).fetchall()
 
     def add(self, user_id, channel_id, text, due):
-        return self._run("INSERT INTO reminders (user_id, channel_id, text, due) VALUES (?, ?, ?, ?) "
-                         "RETURNING id", user_id, channel_id, text, due)[0][0]
+        return self._run("INSERT INTO reminders (user_id, channel_id, text, due, created) VALUES (?, ?, ?, ?, ?) "
+                         "RETURNING id", user_id, channel_id, text, due, time.time())[0][0]
 
     def of(self, user_id):
         """(id, text, due, dm), soonest first."""
         return self._run("SELECT id, text, due, dm FROM reminders WHERE user_id = ? ORDER BY due", user_id)
 
     def due(self, now):
-        return self._run("SELECT id, user_id, channel_id, text, dm FROM reminders WHERE due <= ?", now)
+        return self._run("SELECT id, user_id, channel_id, text, dm, created FROM reminders WHERE due <= ?", now)
 
     def set_dm(self, reminder_id, user_id, dm):
         """Returns False if that reminder is no longer waiting."""

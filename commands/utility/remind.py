@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from core.blacklist import allow_interaction
-from core.durations import format_duration, parse_duration
+from core.durations import parse_duration
 from core.reminderstore import ReminderStore
 from core.ui import notice, reply
 
@@ -87,7 +87,7 @@ class Remind(commands.Cog):
         number = self.store.add(ctx.author.id, ctx.channel.id, text[:MAX_TEXT], due)
         view = DeliveryView(self.store, ctx.author.id, number)
         view.message = await ctx.send(
-            f"I'll remind you in {format_duration(seconds)} (<t:{int(due)}:f>). Number: **#{number}**.\n"
+            f"⏰ Reminder was set for <t:{int(due)}:f> (<t:{int(due)}:R>). Number: **#{number}**.\n"
             "Where should I send it?", view=view)
 
     @remind.command(name="list", **meta("remind list"))
@@ -103,9 +103,11 @@ class Remind(commands.Cog):
         else:
             await reply(ctx, "Not found", f"You have no reminder #{number}.", "warning")
 
-    async def send(self, user_id, channel_id, text, dm=False):
+    async def send(self, user_id, channel_id, text, dm=False, created=None):
         """By DM or in the channel it was set in, using the other if that's no longer possible."""
-        ping, embed = f"<@{user_id}>", notice(text[:4000], "brand", "\u23F0 Reminder")
+        # when it was asked for, as small text under the reminder itself
+        when = f"\n\n-# Reminder was set <t:{int(created)}:R> (<t:{int(created)}:f>)" if created else ""
+        ping, embed = f"<@{user_id}>", notice(text[:4000] + when, "brand", "\u23F0 Reminder")
         only_them = discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(user_id)])
         channel = self.bot.get_channel(channel_id)
         if channel and not dm:
@@ -121,15 +123,15 @@ class Remind(commands.Cog):
             if not (dm and channel):
                 raise
             # They asked for privacy, so hide the text behind a spoiler.
-            hidden = notice(f"||{text.replace('|', '')[:4000]}||", "brand", "\u23F0 Reminder", "I couldn't DM you, so it's hidden here.")
+            hidden = notice(f"||{text.replace('|', '')[:4000]}||{when}", "brand", "\u23F0 Reminder", "I couldn't DM you, so it's hidden here.")
             await channel.send(ping, embed=hidden,
                                allowed_mentions=only_them)
 
     @tasks.loop(seconds=10)
     async def deliver_due(self):
-        for number, user_id, channel_id, text, dm in self.store.due(time.time()):
+        for number, user_id, channel_id, text, dm, created in self.store.due(time.time()):
             try:
-                await self.send(user_id, channel_id, text, bool(dm))
+                await self.send(user_id, channel_id, text, bool(dm), created)
             except (discord.Forbidden, discord.NotFound):
                 pass  # nowhere left to send it
             except discord.HTTPException as error:  # keep it and try again

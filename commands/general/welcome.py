@@ -4,7 +4,6 @@ import discord
 from discord.ext import commands
 
 from core.ui import bot_name, build_embed
-from core.website import WEBSITE, dashboard
 
 logger = logging.getLogger(__name__)
 
@@ -24,14 +23,12 @@ def welcome_embed(bot, guild):
     embed = build_embed(
         bot, guild, f"Thanks for adding {bot_name(bot, guild)}",
         f"I handle moderation, tickets, levels, music and more.\n"
-        f"My prefix is `{prefix}`, and every command also works with `/`.\n\n"
-        f"**[Set up this server on the website]({dashboard(guild.id)})**", "brand")
-    embed.url = WEBSITE
+        f"My prefix is `{prefix}`, and every command also works with `/`.", "brand")
     embed.add_field(name="Start here", value=f"`{prefix}help` shows every command.", inline=False)
     embed.add_field(
         name="Recommended setup",
         value=f"`{prefix}modlog add #channel` to log moderation actions\n"
-              f"Turn on tickets from the website dashboard\n"
+              f"`{prefix}help ticket` to set up support tickets\n"
               f"`{prefix}prefix set ?` to change the prefix",
         inline=False)
     embed.add_field(name="Permissions",
