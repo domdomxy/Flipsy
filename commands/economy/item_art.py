@@ -2,7 +2,7 @@
 import io
 import math
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from . import world
 
@@ -78,19 +78,39 @@ DRAWINGS = {
 BACKDROPS = {"weapons": ((44, 74, 66), (22, 36, 40))}
 
 
-def draw_gear(category, key):
+def draw_gear(category, key, level=1):
     """PNG of a weapon on its display stand."""
     image = Image.new("RGB", (W * S, H * S))
     d = KitchenPen(image)
     if not world.backdrop("gear", key, image):
-        _gradient(d, *BACKDROPS[category], 0, H)
+        _gradient(d, *{2: ((120, 70, 48), (40, 24, 24)), 3: ((112, 40, 92), (30, 14, 40))}.get(min(level, 3), BACKDROPS[category]), 0, H)
         _soft(image, "ellipse", [220, 10, 580, 330], (255, 236, 190, 70), 40)
     _soft(image, "ellipse", [250, 286, 550, 318], (0, 0, 0, 130), 8)
     DRAWINGS[category][key](d)
+    image = image.resize((W, H), Image.LANCZOS)
+    if level > 1:  # a copper, then gold, frame with one pip for each level
+        d = ImageDraw.Draw(image)
+        trim = (214, 132, 80) if level == 2 else (244, 188, 56)
+        d.rectangle([6, 6, W - 7, H - 7], outline=trim, width=8)
+        for n in range(level):
+            d.ellipse([24 + n * 30, H - 42, 44 + n * 30, H - 22], fill=trim, outline=INK)
     data = io.BytesIO()
-    image.resize((W, H), Image.LANCZOS).save(data, "PNG")
+    image.save(data, "PNG")
     data.seek(0)
     return data
+
+
+def gear_card(category, key, level):
+    """PNG of a tool or weapon as it looks at this level."""
+    code = item_ids.CODES.get((category, key), "")
+    if code.startswith(("ck", "cw")):  # cut this level's card out of the stacked upload
+        data = io.BytesIO()
+        with Image.open(pictures.path("x" + code[2:])) as source:
+            top = H * (min(level, source.height // H) - 1)
+            source.crop((0, top, W, top + H)).save(data, "PNG")
+        data.seek(0)
+        return data
+    return draw_tool(key, level) if category == "kitchen" else draw_gear(category, key, level)
 
 
 async def picture(category, key, member, guild, wallet, level=None):
@@ -99,17 +119,9 @@ async def picture(category, key, member, guild, wallet, level=None):
     Tools show the level owned, or `level` to preview another one.
     """
     code = item_ids.CODES.get((category, key), "")
-    if code.startswith(("ck", "cw")):  # cut this level's card out of the stacked upload
+    if category in ("kitchen", "weapons"):
         owned = wallet.get("upgrades" if category == "kitchen" else "weapon_levels", {}).get(key)
-        data = io.BytesIO()
-        with Image.open(pictures.path("x" + code[2:])) as source:
-            top = H * (min(level or owned or 1, source.height // H) - 1)
-            source.crop((0, top, W, top + H)).save(data, "PNG")
-        data.seek(0)
-        return data
-    if category == "kitchen":
-        return draw_tool(key, level or wallet.get("upgrades", {}).get(key, 1))
-    code = item_ids.CODES.get((category, key), "")
+        return gear_card(category, key, level or owned or 1)
     if category in DRAWINGS:
         return draw_gear(category, key)
     if category == "collectibles" and key in pictures.CUSTOM:

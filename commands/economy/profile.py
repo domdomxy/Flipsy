@@ -72,7 +72,7 @@ def hunting_page(new_page, wallet):
     weapons = new_page("Weapons")
     for offer in weapon_offers(wallet):
         _, shots, accuracy, spread = games.WEAPONS[offer.key]
-        lasts = games.DURABILITY.get(offer.key)
+        lasts = games.durability(offer.key) if offer.key in games.DURABILITY else None
         stats = f"{shots} shots, {accuracy:.0%} hit" + (", wide aim" if spread else "")
         if offer.action == "buy":
             status = kitchen.coins(offer.price) + f", lasts {lasts} hunts"

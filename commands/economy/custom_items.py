@@ -52,6 +52,8 @@ def key_of(item):
 def _arm(key, item):
     from . import games
     shots, accuracy, spread, lasts, level, *more = json.loads(item["stats"])
+    if isinstance(lasts, list):
+        games.WEAPON_USES[key], lasts = pad(lasts), lasts[0]
     games.WEAPON_UPGRADES[key] = tuple(more[0]) if more else ()
     games.WEAPONS[key] = (item["price"], shots, accuracy / 100, bool(spread))
     games.DURABILITY[key], games.WEAPON_LEVELS[key] = lasts, level
@@ -63,7 +65,7 @@ def _tool(key, item):
     effect, prices, uses, level = tool_fields(json.loads(item["stats"]))
     kitchen.UPGRADES[key] = (item["name"], item["about"], (item["price"], *prices))
     # always five, so an owner stays valid if staff lower the number of levels
-    kitchen.TOOL_USES[key] = tuple(uses * n // 3 for n in (3, 5, 8, 11, 14))
+    kitchen.TOOL_USES[key] = pad(uses)
     kitchen.UPGRADE_LEVELS[key], kitchen.EFFECTS[key] = level, effect
     if effect in kitchen.DELIVERY_EFFECTS:
         kitchen.TOOL_UNIT[key] = "deliveries"
@@ -71,12 +73,29 @@ def _tool(key, item):
         kitchen.COOKING_TOOLS += (key,)
 
 
+def pad(uses):
+    """Always five entries, so an owner stays valid if staff lower the number of levels."""
+    return tuple(uses) + (uses[-1],) * (5 - len(uses))
+
+
 def tool_fields(stats):
-    """[effect, later prices, uses, level]. Tools saved before level choice had two loose prices."""
+    """[effect, later prices, uses per level, level needed], whatever shape it was saved in."""
     if isinstance(stats[1], int):
         effect, second, third, uses, level = stats
-        return [effect, [second, third], uses, level]
-    return stats
+        prices = [second, third]
+    else:
+        effect, prices, uses, level = stats
+    if isinstance(uses, int):
+        uses = [uses * n // 3 for n in (3, 5, 8, 11, 14)][:len(prices) + 1]
+    return [effect, prices, uses, level]
+
+
+def uses_list(data):
+    """Uses at each level from "uses", or None."""
+    levels, uses = str(data.get("levels") or 1), str(data.get("uses", "")).split(",")
+    if levels.isdigit() and len(uses) == int(levels) and all(u.isdigit() and 1 <= int(u) <= 1000 for u in uses):
+        return [int(u) for u in uses]
+    return None
 
 
 def later_prices(data):
@@ -95,20 +114,22 @@ def levels_of(kind, stats):
 
 
 def tool_stats(data):
-    effect, prices = data.get("effect"), later_prices(data)
-    uses, level = str(data.get("uses") or 0), str(data.get("level") or 0)
-    if effect in ("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm", "ride", "tip") and prices is not None \
-            and uses.isdigit() and 1 <= int(uses) <= 1000 and level.isdigit() and int(level) <= 100:
-        return [effect, prices, int(uses), int(level)]
+    effect, prices, uses = data.get("effect"), later_prices(data), uses_list(data)
+    level = str(data.get("level") or 0)
+    if effect in ("pot", "stove", "chopsticks", "wok", "knife", "bag", "charm", "ride", "tip") \
+            and prices is not None and uses and level.isdigit() and int(level) <= 100:
+        return [effect, prices, uses, int(level)]
     return None
 
 
 def weapon_stats(data):
-    """[shots, hit %, spread, hunts it lasts, level needed], or None if out of range."""
-    limits = (("shots", 1, 6), ("accuracy", 10, 95), ("spread", 0, 1), ("lasts", 1, 500), ("level", 0, 100))
+    """[shots, hit %, spread, hunts per level, level needed], or None if out of range."""
+    limits = (("shots", 1, 6), ("accuracy", 10, 95), ("spread", 0, 1), ("level", 0, 100))
     values = [str(data.get(name) or 0) for name, _, _ in limits]
-    if all(v.isdigit() and low <= int(v) <= high for v, (_, low, high) in zip(values, limits)):
-        return [int(v) for v in values]
+    uses = uses_list(data)
+    if uses and all(v.isdigit() and low <= int(v) <= high for v, (_, low, high) in zip(values, limits)):
+        shots, accuracy, spread, level = map(int, values)
+        return [shots, accuracy, spread, uses, level]
     return None
 
 
@@ -162,6 +183,26 @@ def _edits(path, query, *values):
     return _run(path, query, *values)
 
 
+def _levels(path, query, *values):
+    _run(path, "CREATE TABLE IF NOT EXISTS shop_levels (kind TEXT, key TEXT, prices TEXT, uses TEXT, "
+               "PRIMARY KEY (kind, key))")
+    return _run(path, query, *values)
+
+
+def _apply_levels(path):
+    """Levels, prices and uses staff set on built-in gear."""
+    from . import games, kitchen
+    for kind, key, prices, uses in _levels(path, "SELECT * FROM shop_levels"):
+        prices, uses = json.loads(prices), json.loads(uses)
+        if kind == "weapons" and key in games.WEAPONS:
+            games.WEAPON_UPGRADES[key] = tuple(prices)
+            games.WEAPON_USES[key], games.DURABILITY[key] = pad(uses), uses[0]
+        elif kind == "kitchen" and key in kitchen.UPGRADES:
+            name, effect, old = kitchen.UPGRADES[key]
+            kitchen.UPGRADES[key] = (name, effect, (old[0], *prices))
+            kitchen.TOOL_USES[key] = pad(uses)
+
+
 def _apply_edits(path):
     """Staff changes to built-in items."""
     from . import games, kitchen
@@ -190,6 +231,12 @@ def edit_builtin(kind, key, data, path=None):
     others = kitchen.UPGRADES if kind == "kitchen" else cosmetics.KINDS.get(kind, ({},))[0]
     if any(other != key and entry[0].lower() == name.lower() for other, entry in others.items()):
         return "That name is not available. Choose another."
+    if kind in ("weapons", "kitchen") and data.get("uses"):
+        prices, uses = later_prices(data), uses_list(data)
+        if prices is None or not uses:
+            return "Give every level a price and 1 to 1,000 uses."
+        _levels(path, "INSERT OR REPLACE INTO shop_levels VALUES (?,?,?,?)",
+                kind, key, json.dumps(prices), json.dumps(uses))
     _edits(path, "INSERT OR REPLACE INTO shop_edits VALUES (?,?,?,?,?)", kind, key, name, about, int(price))
 
 
@@ -221,6 +268,7 @@ def load(path=None):
             entry += ((rgb(item["color1"]), rgb(item["color2"])), item["pattern"])
         catalog[key] = entry
     _apply_edits(path)
+    _apply_levels(path)
     cosmetics.SALES.clear()
     cosmetics.SALES.update({(kind, key): (starts, until) for kind, key, starts, until
                             in _run(path, "SELECT kind, key, starts, until FROM shop_sales")})
@@ -319,6 +367,12 @@ def listing():
             picture = f"x{custom[kind, key]['id']}"
             if kind != "backgrounds" and picture in pictures.CUSTOM:
                 entry["thumb"] = _thumb(picture)
+        if kind == "kitchen":
+            entry["prices"] = list(kitchen.UPGRADES[key][2][1:])
+            entry["uses"] = list(kitchen.TOOL_USES[key][:len(kitchen.UPGRADES[key][2])])
+        elif kind == "weapons" and key in games.DURABILITY:
+            entry["prices"] = list(games.WEAPON_UPGRADES.get(key, ()))
+            entry["uses"] = [games.durability(key, n) for n in range(1, len(entry["prices"]) + 2)]
         result.append(entry)
     return result
 

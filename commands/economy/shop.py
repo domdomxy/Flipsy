@@ -40,7 +40,7 @@ def weapon_offers(wallet):
     econ_level = ranks.level_of(wallet["xp"])
     for key, (price, shots, accuracy, _) in games.WEAPONS.items():
         req = games.WEAPON_LEVELS.get(key, 0)
-        lasts = games.DURABILITY.get(key)
+        lasts = games.durability(key, wallet.get("weapon_levels", {}).get(key, 1)) if key in games.DURABILITY else None
         detail = (f"{WEAPON_NOTES[key]}.\n-# {shots} shots · {accuracy:.0%} hit chance · "
                   f"{f'lasts {lasts} hunts' if lasts else 'never breaks'}")
         level = wallet.get("weapon_levels", {}).get(key, 1)

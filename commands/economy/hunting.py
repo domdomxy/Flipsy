@@ -10,6 +10,7 @@ from core.ui import COLORS, reply
 from ..catalog import meta
 from .base import EconomyCog
 from .games import HUNT_TURNS, HUNT_WAIT, WEAPONS, Hunt, unlocked_areas
+from . import gear_hud
 from .hunt_art import render
 from .kitchen import coins
 
@@ -76,7 +77,8 @@ class HuntView(discord.ui.LayoutView):
             ]
         self.clear_items()
         self.add_item(discord.ui.Container(*items, accent_colour=COLORS["brand"]))
-        return discord.File(render(hunt), "hunt.png")
+        row = gear_hud.weapon_row(hunt.weapon, hunt.weapon_level, self.left)
+        return discord.File(gear_hud.add(render(hunt), [row]), "hunt.png")
 
     async def pick_area(self, interaction: discord.Interaction):
         chosen = interaction.data["values"][0]
@@ -153,6 +155,8 @@ class Hunting(EconomyCog):
         if key in self.hunting:
             await reply(ctx, "Hunt", "Finish your current hunt first.", "warning")
             return
+        # read first: a worn-out weapon drops a level as the hunt starts
+        levels = self.wallets.wallet(ctx.guild.id, ctx.author.id).get("weapon_levels", {})
         result = await self.attempt(ctx, self.wallets.start_hunt, ctx.author.id, time.time())
         if result is None:
             return
@@ -163,7 +167,7 @@ class Hunting(EconomyCog):
             wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
             chosen_area = wallet.get("hunt_area")
             view = HuntView(self, ctx, Hunt(weapon, level=econ_level, area=chosen_area,
-                                            weapon_level=wallet.get("weapon_levels", {}).get(weapon, 1)), left, econ_level)
+                                            weapon_level=levels.get(weapon, 1)), left, econ_level)
             file = view.draw()
             view.message = await ctx.send(view=view, file=file, allowed_mentions=NO_PINGS)
         except Exception:

@@ -23,7 +23,7 @@ def items(wallet, shelf):
         for key in games.WEAPONS:
             if key not in wallet["weapons"]:
                 continue
-            most = games.DURABILITY.get(key)
+            most = games.durability(key, wallet.get("weapon_levels", {}).get(key, 1)) if key in games.DURABILITY else None
             detail = f"{wallet['uses'].get(key, most)}/{most} hunts left" if most else "Never breaks"
             rows.append((f"`{CODES['weapons', key]}` {named(key, key.title())}", detail + (", equipped" if key == wallet["weapon"] else "")))
         return rows

@@ -133,7 +133,7 @@ def coins(amount):
 
 
 def cook_wait(levels):
-    return round(COOK_WAIT * (1 - 0.13 * power(levels, "stove")))
+    return round(COOK_WAIT * max(0.4, 1 - 0.13 * power(levels, "stove")))
 
 
 def cook(levels, rng=random, level=0, kitchen_name=None):

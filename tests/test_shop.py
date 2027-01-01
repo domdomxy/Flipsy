@@ -18,7 +18,7 @@ class ShopTest(unittest.TestCase):
             wallet = wallets.wallet(1, 2)
             self.assertEqual(wallet["balance"], 200)
             weapons = offers(wallet, "weapons")
-            self.assertIsNone(weapons["bow"].action)
+            self.assertEqual((weapons["bow"].action, weapons["bow"].price), ("buy", 3000))  # level 2
             self.assertEqual(weapons["slingshot"].action, "equip")
             self.assertEqual(offers(wallet, "kitchen")["pot"].price, 2500)
 

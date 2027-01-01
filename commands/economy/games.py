@@ -22,11 +22,14 @@ WEAPONS = {
 }
 # How many hunts a bought weapon lasts. The free slingshot never breaks.
 DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 20}
-WEAPON_UPGRADES = {}  # weapon: prices of level 2 and up (staff weapons only)
+# weapon: prices of level 2 and up
+WEAPON_UPGRADES = {"bow": (3000, 6000), "shotgun": (9000, 15000), "rifle": (18000, 30000)}
+WEAPON_USES = {}  # weapon: hunts at each level, when staff have set them
 
 
 def durability(weapon, level=1):
-    return DURABILITY[weapon] * (1 + 2 * level) // 3
+    uses = WEAPON_USES.get(weapon)
+    return uses[min(level, len(uses)) - 1] if uses else DURABILITY[weapon] * (1 + 2 * level) // 3
 
 
 def accuracy_at(weapon, level=1):

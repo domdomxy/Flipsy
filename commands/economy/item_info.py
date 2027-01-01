@@ -33,7 +33,7 @@ def facts(wallet, category, key):
     """(label, value) pairs about an item: three short ones to a row."""
     if category == "weapons":
         _, shots, accuracy, spread = games.WEAPONS[key]
-        lasts = games.DURABILITY.get(key)
+        lasts = games.durability(key, wallet.get("weapon_levels", {}).get(key, 1)) if key in games.DURABILITY else None
         durability = f"{lasts} hunts" if lasts else "Never breaks"
         if key in wallet["weapons"] and lasts:
             durability = f"{wallet['uses'].get(key, lasts)} of {lasts} hunts left"

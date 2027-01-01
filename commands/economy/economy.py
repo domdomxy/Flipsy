@@ -10,6 +10,7 @@ from core.amounts import Amount
 from core.box import box, container, disable
 from core.ui import COLORS, make_embed, reply
 
+from . import gear_hud
 from .icons import named
 from ..catalog import meta
 from . import delivery_art, hunt_art, item_art, kitchen, kitchen_art, ranks
@@ -201,7 +202,9 @@ class Economy(EconomyCog):
             choices.append((name, detail))
         embed = cook_embed(ctx, result)
         embed.set_image(url="attachment://kitchen.png")
-        picture = discord.File(kitchen_art.render(result["kitchen"], result["rarity"]), "kitchen.png")
+        wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
+        picture = discord.File(gear_hud.add(kitchen_art.render(result["kitchen"], result["rarity"]),
+                                            gear_hud.tool_rows(wallet, kitchen.COOKING_TOOLS)), "kitchen.png")
         view = LocationSelectView(
             embed, self.wallets, ctx.author.id, "kitchen", choices, result["kitchen"], locked)
         await ctx.send(file=picture, view=view)
@@ -383,7 +386,9 @@ class Economy(EconomyCog):
             embed.add_field(name="Next order", value=f"<t:{int(ready) + 1}:R>")
 
             embed.set_image(url="attachment://delivery.png")
-            picture = discord.File(delivery_art.render(place), "delivery.png")
+            wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
+            picture = discord.File(gear_hud.add(delivery_art.render(place),
+                                                gear_hud.tool_rows(wallet, kitchen.delivery_tools())), "delivery.png")
 
             unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)
             if len(unlocked) > 1:
