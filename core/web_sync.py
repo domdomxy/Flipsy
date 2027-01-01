@@ -15,7 +15,7 @@ from commands.utility.tags import MAX_TAGS, MAX_TEXT, RESERVED, clean_name
 from commands.utility.tags_store import TagStore
 from commands.utility.triggers import CUSTOM_EMOJI, MAX_REACTIONS, MAX_TRIGGERS, normalize, split_emojis
 from commands.welcome.store import KINDS, GreetingStore
-from commands.economy import custom_items
+from commands.economy import custom_items, world
 from core import report_log, web_reminders, web_cosmetics, web_moderation, web_posts, web_owner, web_preview, web_reports, web_status, userzones
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,7 @@ class WebSync:
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
                     await self.publish("shop:items", custom_items.listing())
+                    await self.publish("world", world.listing())
                     if self.art_task is None or self.art_task.done():  # drawing is slow; don't hold up the rest
                         self.art_task = asyncio.create_task(self.publish_art())
                     await self.publish("reminders", web_reminders.state(self.bot))
@@ -214,6 +215,16 @@ class WebSync:
             if message:
                 await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)
+            return
+        if action["type"] in ("world_save", "world_delete"):
+            data, by = action["data"], int(action["data"]["by"])
+            if str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.moderators(self.bot):
+                upload = str(data.get("upload", ""))
+                key = f"shopupload:{upload}"
+                picture = await self.bot.prefixes._remote("GET", key) if re.fullmatch(r"[0-9a-f-]{36}", upload) else None
+                message = world.save(data, picture) if action["type"] == "world_save" else world.delete(data)
+                await self.publish("world", world.listing())
+                await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] in ("item_save", "item_sale", "item_delete"):  # the shop is shared, so only the owner and moderators
             by = int(action["data"]["by"])

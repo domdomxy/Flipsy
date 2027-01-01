@@ -3,6 +3,8 @@ import io
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from . import world
+
 from .games import COLUMNS, ROWS
 
 W, H = 800, 480
@@ -338,7 +340,8 @@ def render(hunt):
     image = Image.new("RGB", (W * S, H * S))
     d = Pen(image)
     scenery, grid = SCENES.get(hunt.area, SCENES["Whispering Woods"])
-    scenery(d)
+    if not world.backdrop("area", hunt.area, image):
+        scenery(d)
 
     def centre(cell):
         return cell[0] * CELL_W + CELL_W // 2, TOP + cell[1] * CELL_H + CELL_H // 2
@@ -382,8 +385,8 @@ def render_habitat(area, animal):
     """The map an animal lives on, with the animal standing in it. Used by !item."""
     image = Image.new("RGB", (W * S, H * S))
     d = Pen(image)
-    scenery, _ = SCENES[area]
-    scenery(d)
+    if not world.backdrop("area", area, image):
+        SCENES.get(area, SCENES["Whispering Woods"])[0](d)
     x, y = W // 2, TOP + 115
     d.ellipse([x - 90, y + 50, x + 90, y + 82], fill=(0, 0, 0, 70))
     sprite = _sprite(animal)

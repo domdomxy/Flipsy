@@ -3,6 +3,8 @@ import io
 
 from PIL import Image
 
+from . import world
+
 from .hunt_art import INK, S, _blend
 from .kitchen_art import H, W, KitchenPen, _gradient, _soft
 
@@ -139,7 +141,8 @@ def render(place):
     """PNG of the delivery, as a file-like object."""
     image = Image.new("RGB", (W * S, H * S))
     d = KitchenPen(image)
-    SCENES.get(place, _alley)(image, d)
+    if not world.backdrop("place", place, image):
+        SCENES.get(place, _alley)(image, d)
     _scooter(image, d)
     data = io.BytesIO()
     image.resize((W, H), Image.LANCZOS).save(data, "PNG")

@@ -4,6 +4,8 @@ import math
 
 from PIL import Image
 
+from . import world
+
 from . import item_ids, pictures
 from .hunt_art import INK, S
 from .kitchen_art import H, W, KitchenPen, _gradient, _soft
@@ -80,8 +82,9 @@ def draw_gear(category, key):
     """PNG of a weapon on its display stand."""
     image = Image.new("RGB", (W * S, H * S))
     d = KitchenPen(image)
-    _gradient(d, *BACKDROPS[category], 0, H)
-    _soft(image, "ellipse", [220, 10, 580, 330], (255, 236, 190, 70), 40)
+    if not world.backdrop("gear", key, image):
+        _gradient(d, *BACKDROPS[category], 0, H)
+        _soft(image, "ellipse", [220, 10, 580, 330], (255, 236, 190, 70), 40)
     _soft(image, "ellipse", [250, 286, 550, 318], (0, 0, 0, 130), 8)
     DRAWINGS[category][key](d)
     data = io.BytesIO()

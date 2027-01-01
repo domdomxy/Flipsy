@@ -4,6 +4,8 @@ import math
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from . import world
+
 from .hunt_art import INK, S, Pen, _blend
 
 W, H = 800, 340
@@ -181,7 +183,8 @@ def render(kitchen_name, rarity):
     """PNG of the kitchen, as a file-like object."""
     image = Image.new("RGB", (W * S, H * S))
     d = KitchenPen(image)
-    SCENES.get(kitchen_name, _street_cart)(image, d)
+    if not world.backdrop("kitchen", kitchen_name, image):
+        SCENES.get(kitchen_name, _street_cart)(image, d)
     _bowl(image, d, RIMS.get(rarity, RIMS["Common"]))
     image = image.resize((W, H), Image.LANCZOS)
     data = io.BytesIO()
