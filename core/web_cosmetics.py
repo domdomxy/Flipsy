@@ -24,7 +24,7 @@ def catalog():
         result[kind] = []
         for key, item in items.items():
             entry = {"key": key, "name": item[0], "about": item[1], "price": item[2]}
-            if (kind, key) in cosmetics.HIDDEN:
+            if not cosmetics.on_sale(kind, key):
                 entry["hidden"] = True
             if kind == "backgrounds":
                 entry["colors"] = item[3]

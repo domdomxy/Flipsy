@@ -166,6 +166,8 @@ class Wallets:
             price = 0 if weapon in wallet["weapons"] else games.WEAPONS[weapon][0]
             if price > wallet["balance"]:
                 raise EconomyError(f"You need {kitchen.coins(price - wallet['balance'])} more for that.")
+            if weapon not in wallet["weapons"] and not cosmetics.on_sale("weapons", weapon):
+                raise EconomyError("That is no longer on sale.")
             wallet["balance"] -= price
             if weapon not in wallet["weapons"]:
                 wallet["weapons"].append(weapon)
@@ -281,6 +283,8 @@ class Wallets:
             if ranks.level_of(wallet["xp"]) < req:
                 raise EconomyError(f"Reach economy level **{req}** to unlock {name.lower()}.")
             level = wallet["upgrades"].get(key, 0)
+            if not cosmetics.on_sale("kitchen", key):
+                raise EconomyError("That is no longer on sale.")
             if level >= len(prices):
                 raise EconomyError(f"Your {name.lower()} is already at the top level.")
             if wallet["balance"] < prices[level]:
@@ -326,7 +330,7 @@ class Wallets:
             if key in owned:
                 wallet[active_field] = key
                 return name, 0, wallet["balance"]
-            if (kind, key) in cosmetics.HIDDEN:
+            if not cosmetics.on_sale(kind, key):
                 raise EconomyError(f"{name} is no longer on sale.")
             if wallet["balance"] < price:
                 raise EconomyError(f"You need {kitchen.coins(price - wallet['balance'])} more for {name}.")

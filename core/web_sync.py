@@ -104,7 +104,7 @@ class WebSync:
                     await self.publish("stats", {"servers": len(self.bot.guilds),
                                                  "members": sum(g.member_count or 0 for g in self.bot.guilds)})
                     await self.publish("cosmetics", web_cosmetics.catalog())
-                    await self.publish("shop:items", custom_items.rows())
+                    await self.publish("shop:items", custom_items.listing())
                     await self.publish("reminders", web_reminders.state(self.bot))
                     for guild in self.bot.guilds:
                         await self.publish(f"wallets:{guild.id}", web_cosmetics.owners(guild, self.bot.get_cog("Levels")))
@@ -206,13 +206,19 @@ class WebSync:
                 await self.publish("owner:blacklist", web_owner.blacklist(self.bot))
                 await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 30)
             return
-        if action["type"] == "item_save":  # the shop is shared, so only the owner and moderators
+        if action["type"] in ("item_save", "item_sale", "item_delete"):  # the shop is shared, so only the owner and moderators
             by = int(action["data"]["by"])
             staff = str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.moderators(self.bot)
-            message = custom_items.save(action["data"], by) if staff else "That is not allowed."
-            await self.publish("shop:items", custom_items.rows())
+            if not staff:
+                message = "That is not allowed."
+            elif action["type"] == "item_save":
+                message = custom_items.save(action["data"], by)
+            else:
+                change = custom_items.change_sale if action["type"] == "item_sale" else custom_items.delete
+                message = change(action["data"])
+            await self.publish("shop:items", custom_items.listing())
             await self.publish("cosmetics", web_cosmetics.catalog())
-            await self.publish("shop:items", custom_items.rows())
+            await self.publish("shop:items", custom_items.listing())
             await self.bot.prefixes._remote("SET", f"ownernotice:{by}", message, "EX", 120)
             return
         if action["type"] == "zone":  # about the person, not a server

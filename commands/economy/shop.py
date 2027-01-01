@@ -53,6 +53,8 @@ def weapon_offers(wallet):
             yield Offer(key, key.title(), detail, f"Equipped, {left} hunts left" if left else "Equipped")
         elif key in wallet["weapons"]:
             yield Offer(key, key.title(), detail, "Owned", action="equip")
+        elif not cosmetics.on_sale("weapons", key):
+            continue
         elif econ_level < req:
             yield Offer(key, key.title(), detail, f"Level {req}")
         else:
@@ -72,6 +74,9 @@ def kitchen_offers(wallet):
             detail += f" · lasts {kitchen.TOOL_USES[key][0]} {kitchen.TOOL_UNIT.get(key, 'dishes')}"
         if level >= len(prices):
             yield Offer(key, name, detail, "Maxed out")
+        elif not cosmetics.on_sale("kitchen", key):
+            if level:  # it stays on the owner's shelf
+                yield Offer(key, name, detail, "No longer sold")
         elif econ_level < req:
             yield Offer(key, name, detail, f"Level {req}")
         else:
@@ -89,7 +94,7 @@ def cosmetic_offers(wallet, kind):
             yield Offer(key, name, desc, "Equipped")
         elif key in owned:
             yield Offer(key, name, desc, "Owned", action="equip")
-        elif (kind, key) in cosmetics.HIDDEN:
+        elif not cosmetics.on_sale(kind, key):
             continue
         else:
             yield Offer(key, name, desc, f"{price:,} coins", price, "buy")
@@ -155,7 +160,7 @@ class ShopView(discord.ui.LayoutView):
                                  default=self.picked is not None and offer.key == self.picked.key)
             for offer in shown])
         items.callback = self.choose_item
-        rows = [[items]]
+        rows = [[items]] if shown else []  # Discord refuses an empty menu
         confirm = self.confirm_button()
         if confirm:
             rows.append([confirm])
@@ -205,6 +210,8 @@ class ShopView(discord.ui.LayoutView):
         lines = [notice, ""] if notice else []
         lines += [f"**Your balance:** {kitchen.coins(self.wallet()['balance'])}", ""]
         shown, pages = self.shelf(offers(self.wallet(), self.category))
+        if not shown:
+            lines += ["Nothing is on sale here right now.", ""]
         for offer in shown:
             code = CODES[self.category, offer.key]
             name = name_of(self.category, offer.key)
@@ -212,6 +219,9 @@ class ShopView(discord.ui.LayoutView):
             price = kitchen.coins(offer.price) if offer.action == "buy" else offer.status
             mark = "› " if self.picked and offer.key == self.picked.key else ""
             lines += [f"{mark}{icon} `{name}` `{code}` · {price}", offer.detail]
+            until = cosmetics.SALES.get((self.category, offer.key))
+            if until and offer.action == "buy":
+                lines.append(f"-# \u23F3 Leaves the shop <t:{int(until)}:R>")
             if self.category in ("backgrounds", "boards") and offer.key in pictures.PICTURES:
                 lines.append(f"-# [About the picture]({pictures.page_url(offer.key)})")
             lines.append("")

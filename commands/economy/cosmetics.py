@@ -1,4 +1,5 @@
 """Purchasable rank card backgrounds, leaderboard backgrounds and avatar icon decorations."""
+import time
 
 # key: (name, description, price, (top_left_rgb, bottom_right_rgb), pattern)
 BACKGROUNDS = {
@@ -72,7 +73,17 @@ FRAMES = {
 
 # Keepsakes that only staff create; members show one off in their inventory
 COLLECTIBLES = {"none": ("No keepsake", "Nothing on show", 0)}
-HIDDEN = set()  # (category, key) no longer on sale; owners keep theirs
+# (category, key): 0 once removed from the shop, or when a limited sale ends. Absent means always sold.
+SALES = {}
+# what every member starts with, so it can't be removed
+STARTERS = {("weapons", "slingshot"), ("backgrounds", "default"), ("boards", "default"), ("frames", "none"),
+            ("collectibles", "none")}
+
+
+def on_sale(category, key):
+    """Whether someone who doesn't own it may still buy it."""
+    until = SALES.get((category, key))
+    return until is None or until > time.time()
 
 # shop category: (catalog, wallet field of owned keys, wallet field of the equipped key, free key)
 KINDS = {
