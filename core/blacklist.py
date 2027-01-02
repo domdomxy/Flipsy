@@ -63,7 +63,7 @@ async def allow_interaction(interaction):
     return False
 
 
-class BoomerTree(app_commands.CommandTree):
+class FlipsyTree(app_commands.CommandTree):
     """Covers slash commands and right-click menus."""
 
     async def interaction_check(self, interaction):

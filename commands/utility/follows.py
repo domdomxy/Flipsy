@@ -8,7 +8,7 @@ from discord.ext import commands, tasks
 from core.ui import reply
 
 from ..catalog import meta
-from .follows_feed import EXPECTED, MAX_FOLLOWS, PLATFORMS, explain, FollowStore, latest, new_session, resolve
+from .follows_feed import EXPECTED, MAX_FOLLOWS, PLATFORMS, explain, FollowStore, latest, new_session, resolve, unannounced
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,11 @@ class Follows(commands.Cog):
             self.store.saw(follow["id"], [p["id"] for p in posts])
             return
         role = channel.guild.get_role(follow["role_id"])
-        for post in [p for p in posts if p["id"] not in seen][-3:]:
+        new = unannounced(follow["platform"], posts, seen)
+        if not new and posts and posts[0].get("fallback") and not any(p["id"] in seen for p in posts):
+            self.store.saw(follow["id"], seen + [p["id"] for p in posts])  # a starting point for next time
+            return
+        for post in new:
             url = post["url"] if post["url"].startswith("http") else None
             embed = announcement(follow["platform"], name or PLATFORMS[follow["platform"]], post, url)
             view = discord.utils.MISSING
@@ -140,6 +144,7 @@ class Follows(commands.Cog):
                                allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False))
             seen.append(post["id"])
             self.store.saw(follow["id"], seen)
+            logger.info("Announced %s from %s %s", post["id"], follow["platform"], follow["account"])
 
     @check.before_loop
     async def ready(self):

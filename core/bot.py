@@ -1,4 +1,4 @@
-"""The Boomer bot: startup, slash command sync and status rotation."""
+"""The Flipsy bot: startup, slash command sync and status rotation."""
 import asyncio
 import datetime
 import logging
@@ -9,7 +9,7 @@ from itertools import cycle
 import discord
 from discord.ext import commands, tasks
 
-from .blacklist import Blacklist, BoomerTree
+from .blacklist import Blacklist, FlipsyTree
 from .config import EXTENSIONS
 from .prefixes import PrefixStore
 from .ratelimit import RateLimit
@@ -26,7 +26,7 @@ ACTIVITIES = (
 )
 
 
-class BoomerContext(commands.Context):
+class FlipsyContext(commands.Context):
     replied = False  # the website link goes on the first successful answer only
 
     async def send(self, *args, **kwargs):
@@ -49,7 +49,7 @@ class BoomerContext(commands.Context):
         await super().defer(ephemeral=is_private(self.command))
 
 
-class Boomer(commands.Bot):
+class Flipsy(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
         intents.message_content = True
@@ -58,7 +58,7 @@ class Boomer(commands.Bot):
             command_prefix=lambda bot, message: bot.prefixes.get(message.guild),
             intents=intents,
             help_command=None,
-            tree_cls=BoomerTree,
+            tree_cls=FlipsyTree,
         )
         self.prefixes = PrefixStore()
         self.blacklist = Blacklist()
@@ -77,7 +77,7 @@ class Boomer(commands.Bot):
         if not self.blacklist.blocks(message.author, message.guild):
             await super().process_commands(message)
 
-    async def get_context(self, origin, *, cls=BoomerContext):
+    async def get_context(self, origin, *, cls=FlipsyContext):
         return await super().get_context(origin, cls=cls)
 
     async def setup_hook(self):

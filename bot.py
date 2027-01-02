@@ -5,7 +5,7 @@ import os
 
 from dotenv import load_dotenv
 
-from core.bot import Boomer
+from core.bot import Flipsy
 from core.console import setup_logging
 
 
@@ -17,7 +17,7 @@ async def main():
 
     watcher = asyncio.create_task(watch_for_stalls())
     try:
-        async with Boomer() as bot:
+        async with Flipsy() as bot:
             await bot.start(token)
     finally:
         watcher.cancel()

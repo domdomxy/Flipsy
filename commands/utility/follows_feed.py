@@ -3,6 +3,7 @@ import asyncio
 import html
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -14,6 +15,8 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 
 from core.config import TAGS_DATABASE
+
+logger = logging.getLogger(__name__)
 
 PLATFORMS = {"youtube": "YouTube", "twitch": "Twitch", "github": "GitHub", "rss": "RSS feed",
              "kick": "Kick", "bluesky": "Bluesky", "mastodon": "Mastodon", "steam": "Steam news"}
@@ -218,15 +221,70 @@ async def resolve(session, platform, text):
     return name.lower()
 
 
+def parse_videos_page(text):
+    """(channel name, long videos oldest first) from a channel's Videos tab."""
+    found = re.search(r"ytInitialData\s*=\s*", text)
+    if not found:
+        raise ValueError("YouTube's video list couldn't be read.")
+    data, _ = json.JSONDecoder().raw_decode(text, found.end())
+    videos = {}
+
+    def walk(node):
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        if not isinstance(node, dict):
+            return
+        new, old = node.get("lockupViewModel"), node.get("videoRenderer")
+        if new and new.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO":
+            title = new.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content")
+            videos.setdefault(new["contentId"], title)
+        elif old and old.get("videoId"):
+            videos.setdefault(old["videoId"], "".join(run.get("text", "") for run in old.get("title", {}).get("runs", [])))
+        for value in node.values():
+            walk(value)
+
+    walk(data.get("contents", {}))
+    if not videos:
+        raise ValueError("YouTube's video list couldn't be read.")
+    name = data.get("metadata", {}).get("channelMetadataRenderer", {}).get("title", "")
+    return name, [{"id": f"yt:video:{key}", "title": title or "New video", "summary": "", "fallback": True,
+                   "url": f"https://www.youtube.com/watch?v={key}"} for key, title in list(videos.items())[:15]][::-1]
+
+
+async def youtube(session, account):
+    try:
+        return parse_feed(await fetch(session, f"https://www.youtube.com/feeds/videos.xml?channel_id={account}"))
+    except aiohttp.ClientResponseError as error:
+        if error.status != 404 and error.status < 500:
+            raise
+        # YouTube's feed fails for hours at a time, so read the channel page instead
+        logger.info("YouTube feed for %s answered %s, reading the Videos page", account, error.status)
+        return parse_videos_page(await fetch(session, f"https://www.youtube.com/channel/{account}/videos"))
+
+
+def unannounced(platform, posts, seen):
+    """The posts (oldest first) to announce."""
+    if platform == "youtube":
+        # Only what is newer than the newest known video: the feed and the Videos page list different old ones
+        known = [i for i, post in enumerate(posts) if post["id"] in seen]
+        if known:
+            posts = posts[known[-1] + 1:]
+        elif posts and posts[0].get("fallback"):
+            return []
+    return [post for post in posts if post["id"] not in seen][-3:]
+
+
 async def latest(session, platform, account):
+    if platform == "youtube":
+        return await youtube(session, account)
     if platform == "twitch":
         return await twitch(session, account)
     if platform == "kick":
         return await kick(session, account)
     if platform == "github":
         return await github(session, account)
-    url = {"youtube": f"https://www.youtube.com/feeds/videos.xml?channel_id={account}",
-           "bluesky": f"https://bsky.app/profile/{account}/rss",
+    url = {"bluesky": f"https://bsky.app/profile/{account}/rss",
            "mastodon": f"https://{account}.rss",
            "steam": f"https://store.steampowered.com/feeds/news/app/{account}/"}.get(platform, account)
     name, posts = parse_feed(await fetch(session, url))

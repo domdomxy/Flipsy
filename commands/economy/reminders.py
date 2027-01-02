@@ -232,8 +232,8 @@ class Reminders(commands.Cog):
             kwargs["reference"] = discord.MessageReference(
                 message_id=message_id, channel_id=channel_id, fail_if_not_exists=False
             )
-        # the mention stays outside the embed, or it would not ping
-        await channel.send(f"<@{user_id}>", embed=notice(f"Your **{command}** cooldown is over!", "brand", note=note.strip() or None), **kwargs)
+        # plain text in channels; only the DM reminder is an embed
+        await channel.send(f"<@{user_id}> Your **{command}** cooldown is over!{note}", **kwargs)
 
     @check_reminders.before_loop
     async def before_check_reminders(self):

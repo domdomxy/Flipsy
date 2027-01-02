@@ -1,1 +1,1 @@
-"""Boomer commands, grouped by category."""
+"""Flipsy commands, grouped by category."""
