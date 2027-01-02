@@ -73,6 +73,7 @@ class Table:
         self.extra = {}     # quick and rush bonuses riding on their bowl
         self.misses = {}
         self.results = []   # what became of everyone, for the last screen
+        self.scores = {}    # member who can still win: (coins served, bowl reached)
         self.guest = rules.guest()
         self.course = 0
         self.cooled = False
@@ -166,6 +167,7 @@ class Table:
         xp = rules.XP_SERVED if right else 0  # sitting at the table earns nothing
         self.cog.wallets.settle(self.ctx.guild.id, user_id, amount + bonus, xp)
         self._clear(user_id)
+        self.scores[user_id] = (amount, amount)
         self.cog.played[user_id] = time.time()
         book = f" (+{coins(bonus)} new in the guest book)" if first else ""
         self.results.append((amount + bonus, f"\U0001F963 <@{user_id}> served {coins(amount)}{book}"))
@@ -175,6 +177,11 @@ class Table:
         self._clear(user_id)
         self.cog.played[user_id] = time.time()
         self.results.append((0, f"\U0001F4A8 <@{user_id}> {why}"))
+
+    def winners(self):
+        """The biggest served bowl wins; if nobody served, the biggest one lost to the boil-over."""
+        best = max(self.scores.values(), default=None)
+        return [user for user, score in self.scores.items() if score == best]
 
     def refund(self):
         for user_id in list(self.bowls):
@@ -434,6 +441,7 @@ class Table:
             self.last = f"\U0001F60C The pot held at {heat}%."
             return False
         for user in list(self.bowls):
+            self.scores[user] = (0, self.value(user))
             self.bust(user, f"lost {coins(self.value(user))} to the boil-over")
         return True
 
@@ -448,8 +456,11 @@ class Table:
         board = "\n".join(ranked[:rules.SHOWN])
         if len(ranked) > rules.SHOWN:
             board += f"\n-# and {len(ranked) - rules.SHOWN} more"
+        winners = self.winners()
+        crown = (f"## \U0001F3C6 {'Winners' if len(winners) > 1 else 'Winner'}: {rules.names(winners)}"
+                 if winners else "Everyone ran out of hearts, so nobody wins.")
         view = Phase()
-        view.show(title, board or "No cooks are left.",
+        view.show(title, crown, board or "No cooks are left.",
                   f"-# Entry was {coins(rules.ENTRY)} · {self.course} course{'s' if self.course != 1 else ''} cooked",
                   kind=kind)
         view.stop()
@@ -502,6 +513,7 @@ class Book(discord.ui.LayoutView):
                 f"Bowls: {' → '.join(f'{value:,}' for value in rules.VALUES[1:])}\n"
                 f"-# \U0001F525 The longer you stay, the likelier the pot boils over and takes your bowl.\n"
                 f"-# \u2764 You have {rules.HEARTS} hearts. A wrong or missed answer costs one.\n"
+                f"-# \U0001F3C6 The biggest served bowl wins. If nobody served, the biggest lost bowl does.\n"
                 f"-# \u26A1 Be quickest for +{rules.QUICK_BONUS}. Rush orders pay +{rules.RUSH_BONUS}.\n"
                 f"-# From course 3 the customer only gives hints. Serve after {rules.GUEST_COURSES} right "
                 f"answers to add them to your guest book. {rules.COOLDOWN // 60} minutes between games.")

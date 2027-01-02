@@ -120,6 +120,16 @@ class PotHandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(sent), {1, 2})
             self.assertEqual(set(resolve.call_args.args[1]), {1, 2})
 
+    def test_winners(self):
+        table = Table(MagicMock(), MagicMock())
+        self.assertEqual(table.winners(), [])
+        table.scores = {1: (0, 200), 2: (0, 230)}  # everyone boiled over
+        self.assertEqual(table.winners(), [2])
+        table.scores[3] = (120, 120)               # serving beats any lost bowl
+        self.assertEqual(table.winners(), [3])
+        table.scores[4] = (120, 120)
+        self.assertEqual(table.winners(), [3, 4])
+
     def test_a_stake_is_only_paid_out_once(self):
         with tempfile.TemporaryDirectory() as folder:
             wallets = Wallets(Path(folder) / "e.db")
