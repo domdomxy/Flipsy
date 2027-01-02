@@ -4,8 +4,8 @@ import random
 ENTRY = 100
 MIN_PLAYERS = 2
 LOBBY_LIMIT = 600          # seconds before an unstarted pot is refunded
-COOK_WAIT = 20             # seconds to tap an ingredient
-RUSH_WAIT = 10             # seconds in a rush order
+COOK_WAIT = 25             # seconds to tap an ingredient
+RUSH_WAIT = 15             # seconds in a rush order
 DECIDE_WAIT = 15           # seconds to choose between serving and staying
 COOLDOWN = 300             # seconds between pots, per member
 CHOICES = 4                # ingredient buttons, only one of them right
@@ -68,6 +68,24 @@ def choices(key, rng=random):
     picked = [rng.choice(list(CRAVINGS[name][1])) for name in (key, *others)]
     rng.shuffle(picked)
     return picked
+
+
+def deal(key, cooks, rng=random):
+    """{cook: their own buttons}. Right answers rotate, and no two hands match if it can be helped."""
+    fits = list(CRAVINGS[key][1])
+    rng.shuffle(fits)
+    hands, seen = {}, set()
+    for seat, cook in enumerate(cooks):
+        right = fits[seat % len(fits)]
+        for _ in range(20):
+            others = rng.sample([other for other in CRAVINGS if other != key], CHOICES - 1)
+            hand = [right, *(rng.choice(list(CRAVINGS[name][1])) for name in others)]
+            if frozenset(hand) not in seen:
+                break
+        seen.add(frozenset(hand))
+        rng.shuffle(hand)
+        hands[cook] = hand
+    return hands
 
 
 def order(key, course, rng=random):

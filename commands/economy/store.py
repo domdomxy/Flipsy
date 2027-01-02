@@ -20,6 +20,10 @@ ANIMAL_ITEMS = {"rabbit": "rabbit", "duck": "duck", "deer": "deer", "boar": "boa
                 "frog": "frog", "crocodile": "crocodile", "goat": "goat", "eagle": "eagle", "drake": "drake"}
 
 
+STAKES_TABLE = ("CREATE TABLE IF NOT EXISTS pot_stakes (guild_id INTEGER, user_id INTEGER, amount INTEGER, "
+                "PRIMARY KEY (guild_id, user_id))")
+
+
 class EconomyError(Exception):
     """A refused action, with the text to show. until: when a cooldown ends."""
 
@@ -274,16 +278,30 @@ class Wallets:
     def _stakes(self, query, *values):
         with closing(sqlite3.connect(self.path)) as db:
             with db:
-                db.execute("CREATE TABLE IF NOT EXISTS pot_stakes (guild_id INTEGER, user_id INTEGER, amount INTEGER, "
-                           "PRIMARY KEY (guild_id, user_id))")
+                db.execute(STAKES_TABLE)
                 return db.execute(query, values).fetchall()
 
-    def hold(self, guild_id, user_id, amount):
-        """Remember an entry fee, so a restart can't swallow it."""
-        self._stakes("INSERT OR REPLACE INTO pot_stakes VALUES (?, ?, ?)", int(guild_id), int(user_id), amount)
+    def stake(self, guild_id, user_id, amount):
+        """Take a pot entry and remember it in one step, so a restart can't swallow it."""
+        def action(db, wallet):
+            if amount > wallet["balance"]:
+                raise EconomyError(f"You need {kitchen.coins(amount - wallet['balance'])} more for that.")
+            wallet["balance"] -= amount
+            db.execute(STAKES_TABLE)
+            db.execute("INSERT OR REPLACE INTO pot_stakes VALUES (?, ?, ?)", (int(guild_id), int(user_id), amount))
+        self._change(guild_id, user_id, action)
 
-    def release(self, guild_id, user_id):
-        self._stakes("DELETE FROM pot_stakes WHERE guild_id = ? AND user_id = ?", int(guild_id), int(user_id))
+    def settle(self, guild_id, user_id, coins_amount, xp_amount):
+        """Close a stake with its payout, in one step. False if it was already closed."""
+        def action(db, wallet):
+            db.execute(STAKES_TABLE)
+            if not db.execute("DELETE FROM pot_stakes WHERE guild_id = ? AND user_id = ?",
+                              (int(guild_id), int(user_id))).rowcount:
+                return False
+            wallet["balance"] += coins_amount
+            ranks.gain(wallet, xp_amount, multiplier=1.0)
+            return True
+        return self._change(guild_id, user_id, action)
 
     def refund_held(self):
         """Give back the entries of games a restart cut short."""

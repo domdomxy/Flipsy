@@ -1,3 +1,4 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,6 +69,67 @@ class PotRoundTests(unittest.IsolatedAsyncioTestCase):
                 await table.cook("sea")
             scored.assert_called_once()
             self.assertEqual(table.misses, {1: 1, 2: 1})
+
+class PotHandTests(unittest.IsolatedAsyncioTestCase):
+    def test_every_cook_gets_a_different_hand_with_one_right_answer(self):
+        for key, (_, fitting) in rules.CRAVINGS.items():
+            hands = rules.deal(key, range(8))
+            self.assertEqual(len({frozenset(hand) for hand in hands.values()}), 8)
+            for hand in hands.values():
+                self.assertEqual(sum(name in fitting for name in hand), 1)
+            self.assertEqual(len({name for hand in hands.values() for name in hand if name in fitting}), 4)
+
+    async def test_hands_are_sent_privately_and_a_pick_counts_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cog = MagicMock(busy=set(), played={})
+            cog.wallets = wallets = Wallets(Path(folder) / "e.db")
+            table = Table(cog, MagicMock())
+            table.ctx.guild.id = 1
+            table.post, table.refresh = AsyncMock(), AsyncMock()
+            sent = {}
+            for user in (1, 2):
+                wallets.agree(1, user, RULES_VERSION)
+                wallets.adjust(1, user, 500)
+                table.join(user)
+                tap = MagicMock()
+                async def send(user=user, **options):
+                    sent[user] = options
+                    return AsyncMock()
+
+                tap.followup.send = send
+                table.taps[user] = tap
+
+            async def play(view, seconds):
+                await asyncio.sleep(0.01)  # let the private sends go out
+                for user, options in sent.items():
+                    self.assertTrue(options["ephemeral"])
+                    button = next(item for item in options["view"].walk_children() if hasattr(item, "callback")
+                                  and getattr(item, "label", None))
+                    press = MagicMock()
+                    press.user.id = user
+                    press.response.edit_message = AsyncMock()
+                    press.response.send_message = AsyncMock()
+                    await button.callback(press)
+                    if user == 1:
+                        await button.callback(press)  # a second tap changes nothing
+                        press.response.send_message.assert_awaited()
+                self.assertTrue(view.done.is_set())
+
+            with patch.object(Phase, "wait_for", play), patch.object(table, "resolve") as resolve:
+                await table.cook("sea")
+            self.assertEqual(set(sent), {1, 2})
+            self.assertEqual(set(resolve.call_args.args[1]), {1, 2})
+
+    def test_a_stake_is_only_paid_out_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wallets = Wallets(Path(folder) / "e.db")
+            wallets.adjust(1, 1, 100)
+            wallets.stake(1, 1, 100)
+            self.assertTrue(wallets.settle(1, 1, 100, 0))
+            self.assertFalse(wallets.settle(1, 1, 100, 0))
+            wallets.refund_held()
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 100)
+
 
 class PotGameTests(unittest.IsolatedAsyncioTestCase):
     async def test_whole_games_settle_every_entry(self):

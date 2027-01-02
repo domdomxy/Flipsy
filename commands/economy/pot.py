@@ -6,6 +6,7 @@ import time
 import discord
 from discord.ext import commands
 
+from core.blacklist import allow_interaction
 from core.box import NO_PINGS, disable
 from core.ui import COLORS, reply
 
@@ -21,10 +22,13 @@ from .store import EconomyError
 class Phase(discord.ui.LayoutView):
     """One step of a pot: a box with buttons, open until everyone has acted or time is up."""
 
-    def __init__(self):
+    def __init__(self, done=None):
         super().__init__(timeout=None)
-        self.done = asyncio.Event()
+        self.done = done or asyncio.Event()  # private hands close with their course
         self.message = None
+
+    async def interaction_check(self, interaction):
+        return await allow_interaction(interaction)
 
     def show(self, title, *sections, buttons=(), kind="brand"):
         """A box: the heading, each section under its own divider, then the buttons."""
@@ -75,25 +79,54 @@ class Table:
         self.last = ""
         self.started = False
         self.message = None  # the latest step, to point latecomers at
+        self.taps = {}      # member: their last button press, which lets us message them privately
+        self.lock = asyncio.Lock()  # one edit of the shared message at a time
+        self.tasks = set()
 
     async def post(self, view):
         """Show a step. The whole game lives in one message."""
-        if self.message:
-            try:
-                await self.message.edit(view=view, allowed_mentions=NO_PINGS)
-                view.message = self.message
+        async with self.lock:
+            if self.message:
+                try:
+                    await self.message.edit(view=view, allowed_mentions=NO_PINGS)
+                    view.message = self.message
+                    return
+                except discord.HTTPException:  # deleted or refused: carry on in a new one
+                    pass
+            send = self.ctx.channel.send if self.message else self.ctx.send
+            sent = await send(view=view, allowed_mentions=NO_PINGS)
+            # Edit as the bot: a slash reply's own handle stops working after 15 minutes.
+            view.message = self.message = self.ctx.channel.get_partial_message(sent.id)
+
+    async def refresh(self, view, draw):
+        """Redraw an open step. Never after it has closed, so an old screen can't come back."""
+        async with self.lock:
+            if view.done.is_set():
                 return
-            except discord.NotFound:  # someone deleted it: carry on in a new one
+            draw()
+            try:
+                await view.message.edit(view=view, allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
                 pass
-        send = self.ctx.channel.send if self.message else self.ctx.send
-        view.message = self.message = await send(view=view, allowed_mentions=NO_PINGS)
 
     async def close(self, view, title, *sections, kind="brand"):
         view.show(title, *sections, kind=kind)
-        try:
-            await view.message.edit(view=view, allowed_mentions=NO_PINGS)
-        except discord.HTTPException:
-            pass
+        async with self.lock:
+            try:
+                await view.message.edit(view=view, allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
+                pass
+
+    def background(self, job):
+        """Run a private message job without holding up the game."""
+        async def quietly():
+            try:
+                await job
+            except discord.HTTPException:  # dismissed, or the press is too old
+                pass
+        task = asyncio.create_task(quietly())
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
 
     # ---- Money
 
@@ -110,11 +143,10 @@ class Table:
         if time.time() < ready:
             return f"Your apron is still drying. Join again <t:{int(ready) + 1}:R>."
         try:
-            self.cog.wallets.pay(guild_id, user_id, rules.ENTRY)
+            self.cog.wallets.stake(guild_id, user_id, rules.ENTRY)
         except EconomyError as error:
             return str(error)
         self.bowls[user_id] = self.extra[user_id] = self.misses[user_id] = 0
-        self.cog.wallets.hold(guild_id, user_id, rules.ENTRY)
         self.cog.busy.add(user_id)
         return None
 
@@ -123,7 +155,6 @@ class Table:
 
     def _clear(self, user_id):
         del self.bowls[user_id]
-        self.cog.wallets.release(self.ctx.guild.id, user_id)
         self.cog.busy.discard(user_id)
 
     def serve(self, user_id):
@@ -133,26 +164,25 @@ class Table:
             first = self.cog.wallets.meet_guest(self.ctx.guild.id, user_id, self.guest)
         bonus = rules.GUESTS[self.guest][2] if first else 0
         xp = rules.XP_SERVED if right else 0  # sitting at the table earns nothing
-        self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, amount + bonus, xp)
+        self.cog.wallets.settle(self.ctx.guild.id, user_id, amount + bonus, xp)
         self._clear(user_id)
         self.cog.played[user_id] = time.time()
         book = f" (+{coins(bonus)} new in the guest book)" if first else ""
         self.results.append((amount + bonus, f"\U0001F963 <@{user_id}> served {coins(amount)}{book}"))
 
     def bust(self, user_id, why):
-        self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, 0, rules.XP_BUSTED)
+        self.cog.wallets.settle(self.ctx.guild.id, user_id, 0, rules.XP_BUSTED)
         self._clear(user_id)
         self.cog.played[user_id] = time.time()
         self.results.append((0, f"\U0001F4A8 <@{user_id}> {why}"))
 
     def refund(self):
         for user_id in list(self.bowls):
-            self.cog.wallets.adjust(self.ctx.guild.id, user_id, rules.ENTRY)
-            self._clear(user_id)
+            self.stand_up(user_id)
 
     def stand_up(self, user_id):
         """Leave before the cooking starts, with the entry back and no wait."""
-        self.cog.wallets.adjust(self.ctx.guild.id, user_id, rules.ENTRY)
+        self.cog.wallets.settle(self.ctx.guild.id, user_id, rules.ENTRY, 0)
         self._clear(user_id)
 
     # ---- Steps
@@ -182,8 +212,9 @@ class Table:
             problem = self.join(interaction.user.id)
             if problem:
                 return await whisper(interaction, problem)
-            draw()
-            await interaction.response.edit_message(view=view, allowed_mentions=NO_PINGS)
+            self.taps[interaction.user.id] = interaction
+            await interaction.response.defer()
+            await self.refresh(view, draw)
 
         async def leave(interaction):
             user = interaction.user.id
@@ -192,8 +223,9 @@ class Table:
             if user not in self.bowls:
                 return await whisper(interaction, "You're not at this pot.")
             self.stand_up(user)
-            draw()
-            await interaction.response.edit_message(view=view, allowed_mentions=NO_PINGS)
+            self.taps.pop(user, None)
+            await interaction.response.defer()
+            await self.refresh(view, draw)
 
         async def explain(interaction):
             await interaction.response.send_message(
@@ -205,6 +237,7 @@ class Table:
             if len(self.bowls) < rules.MIN_PLAYERS:
                 return await whisper(interaction, f"You need at least {rules.MIN_PLAYERS} cooks.")
             self.started = True
+            self.taps[interaction.user.id] = interaction  # a prefix host has pressed nothing else
             view.done.set()
             await interaction.response.defer()
 
@@ -239,48 +272,87 @@ class Table:
         return f"\U0001F372 Course {self.course}/{rules.COURSES} · {self.guest}"
 
     async def cook(self, key):
-        """One course: everyone taps an ingredient, and picks stay hidden until the end."""
-        view, picks = Phase(), {}
+        """One course: each cook is privately dealt their own ingredients and taps one."""
+        view, picks, hands, open_hands = Phase(), {}, rules.deal(key, self.bowls), []
         rush = self.course > 1 and random.random() < rules.RUSH_CHANCE
         wait = rules.RUSH_WAIT if rush else rules.COOK_WAIT
         closes = int(time.time()) + wait
-        wants, options = rules.order(key, self.course), rules.choices(key)
+        wants = rules.order(key, self.course)
+        ask = f"## {wants}"
+        if rush:
+            ask = f"\u26A1 **Rush order!** Right cooks get +{rules.RUSH_BONUS}\n{ask}"
+        kind = "warning" if rush else "brand"
 
         def draw():
-            buttons = []
-            for name in options:
-                button = view.button(name, discord.ButtonStyle.secondary, picker(name))
-                button.emoji = rules.INGREDIENTS[name]
-                buttons.append(button)
-            ask = f"## {wants}\nTap the ingredient that fits."
-            if rush:
-                ask = f"\u26A1 **Rush order!** Right cooks get +{rules.RUSH_BONUS}\n{ask}"
-            view.show(self.title(), *([self.last] if self.last else []), ask,
+            view.show(self.title(), *([self.last] if self.last else []),
+                      f"{ask}\nEveryone has **different ingredients**. Tap yours in your private message.\n"
+                      "-# Can't see it? Press **My ingredients**.",
                       f"{self.table_text()}\n-# {len(picks)}/{len(self.bowls)} cooked · closes <t:{closes}:R>",
-                      buttons=buttons, kind="warning" if rush else "brand")
+                      buttons=(view.button("My ingredients", discord.ButtonStyle.primary, mine),), kind=kind)
 
-        def picker(name):
+        def hand(user):
+            """One cook's private screen."""
+            private = Phase(view.done)
+            if user in picks:
+                private.show(self.title(), f"You added **{picks[user]}**. Wait for the others.", kind="info")
+                private.stop()
+            else:
+                buttons = []
+                for name in hands[user]:
+                    button = private.button(name, discord.ButtonStyle.secondary, picker(user, name, private))
+                    button.emoji = rules.INGREDIENTS[name]
+                    buttons.append(button)
+                private.show(self.title(), f"{ask}\nTap the ingredient that fits.",
+                             f"-# Only you can see this · closes <t:{closes}:R>", buttons=buttons, kind=kind)
+                open_hands.append(private)
+            return private
+
+        def picker(user, name, private):
             async def pick(interaction):
-                user = interaction.user.id
-                if user not in self.bowls:
-                    return await whisper(interaction, "You're not cooking in this pot.")
                 if user in picks:
                     return await whisper(interaction, f"You already added **{picks[user]}**.")
                 picks[user] = name
-                draw()
-                if len(picks) == len(self.bowls):
-                    view.done.set()
-                    await interaction.response.defer()  # the result replaces this screen
-                else:
-                    await interaction.response.edit_message(view=view, allowed_mentions=NO_PINGS)
+                self.taps[user] = interaction
+                private.show(self.title(), f"You added **{name}**. Wait for the others.", kind="info")
+                private.stop()
+                try:
+                    await interaction.response.edit_message(view=private)
+                finally:  # the pick counts even if that edit fails
+                    if len(picks) == len(self.bowls):
+                        view.done.set()
+                await self.refresh(view, draw)
             return pick
+
+        async def remove_if_closed(delete):
+            """Tidy a private screen away once its course ends."""
+            async def later():
+                await view.done.wait()
+                await delete()
+            self.background(later())
+
+        async def push(user, tap):
+            sent = await tap.followup.send(view=hand(user), ephemeral=True, wait=True)
+            await remove_if_closed(sent.delete)
+
+        async def mine(interaction):
+            user = interaction.user.id
+            if user not in self.bowls:
+                return await whisper(interaction, "You're not cooking in this pot.")
+            self.taps[user] = interaction
+            await interaction.response.send_message(view=hand(user), ephemeral=True)
+            await remove_if_closed(interaction.delete_original_response)
 
         draw()
         await self.post(view)
+        for user in self.bowls:
+            if user in self.taps:
+                self.background(push(user, self.taps[user]))
         await view.wait_for(wait)
-        self.resolve(key, picks, rush)
+        for private in open_hands:
+            private.stop()
+        self.resolve(key, picks, rush, hands)
 
-    def resolve(self, key, picks, rush=False):
+    def resolve(self, key, picks, rush=False, hands=None):
         """Score a course into self.last, a short recap shown on the next screen."""
         fits = rules.CRAVINGS[key][1]
         right = [user for user, item in picks.items() if item in fits and user in self.bowls]
@@ -291,19 +363,23 @@ class Table:
             self.extra[user] += rules.RUSH_BONUS if rush else 0
         if right:
             self.extra[right[0]] += rules.QUICK_BONUS
-        answer = next(name for name in fits if name in picks.values()) if right else next(iter(fits))
-        lines = [f"**It was {rules.INGREDIENTS[answer]} {answer}**"]
+        dealt = [name for name in fits if any(name in hand for hand in (hands or {}).values())] or list(fits)[:1]
+        answers = " · ".join(f"{rules.INGREDIENTS[name]} {name}" for name in dealt)
+        lines = [f"**Right answers: {answers}**"]
         if right:
             lines.append(f"\u2705 {rules.names(right)}\n-# \u26A1 <@{right[0]}> was quickest (+{rules.QUICK_BONUS})")
         if wrong:
             lines.append(f"\u274C {rules.names(wrong)} lost a \u2764")
         elif len(right) > 1:
             lines.append(f"-# \u2728 Perfect course! The pot cools by {rules.PERFECT_COOLS}%.")
+        out = []
         for user in wrong:
             self.misses[user] += 1
             if self.misses[user] >= rules.HEARTS:
-                lines.append(f"-# <@{user}> is out of hearts.")
+                out.append(user)
                 self.bust(user, "ran out of hearts")
+        if out:  # one line, so a crowd can't overflow the box
+            lines.append(f"-# Out of hearts: {rules.names(out)}")
         self.last = "\n".join(lines)
 
     async def decide(self):
@@ -329,16 +405,15 @@ class Table:
                 if user not in self.bowls or user in chosen:
                     return await whisper(interaction, "You've already chosen, or you're not in this pot.")
                 chosen.add(user)
+                self.taps[user] = interaction
                 if stay:
                     staying.add(user)
                 else:
                     self.serve(user)
-                draw()
+                await interaction.response.defer()
                 if set(self.bowls) <= chosen:
                     view.done.set()
-                    await interaction.response.defer()
-                else:
-                    await interaction.response.edit_message(view=view, allowed_mentions=NO_PINGS)
+                await self.refresh(view, draw)
             return pressed
 
         draw()
@@ -420,7 +495,8 @@ class Book(discord.ui.LayoutView):
             return (
                 "### How the Midnight Pot works\n"
                 f"**1. Join** for {coins(rules.ENTRY)}. The host starts.\n"
-                "**2. Cook.** Tap the ingredient the customer wants. Right answers grow your bowl.\n"
+                "**2. Cook.** You get your own ingredients in a private message. Tap the one the customer wants.\n"
+                "-# Everyone's are different. Right answers grow your bowl.\n"
                 f"-# No right answer and you only get {rules.VALUES[0]} back.\n"
                 "**3. Serve or stay.** Serve to keep your bowl, or stay for a bigger one.\n"
                 f"Bowls: {' → '.join(f'{value:,}' for value in rules.VALUES[1:])}\n"
@@ -495,6 +571,11 @@ class Pot(EconomyCog):
         if running:
             where = f" [Go to it]({running.message.jump_url})." if running.message else ""
             return await reply(ctx, "The Midnight Pot", f"A pot is already on in this channel.{where}", "warning")
+        allowed = ctx.channel.permissions_for(ctx.guild.me)
+        can_send = (allowed.send_messages_in_threads if isinstance(ctx.channel, discord.Thread)
+                    else allowed.send_messages)
+        if not (allowed.view_channel and can_send):
+            return await reply(ctx, "The Midnight Pot", "I need to see and send messages in this channel.", "warning")
         table = Table(self, ctx)
         problem = table.join(ctx.author.id)
         if problem:

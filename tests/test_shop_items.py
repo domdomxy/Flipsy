@@ -55,7 +55,8 @@ class ShopItemTests(unittest.TestCase):
     def test_a_restart_gives_pot_entries_back(self):
         with tempfile.TemporaryDirectory() as folder:
             wallets = Wallets(Path(folder) / "w.db")
-            wallets.hold(1, 2, 100)
+            wallets.adjust(1, 2, 100)
+            wallets.stake(1, 2, 100)
             wallets.refund_held()
             wallets.refund_held()
             self.assertEqual(wallets.wallet(1, 2)["balance"], 100)
