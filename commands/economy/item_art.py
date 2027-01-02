@@ -103,9 +103,12 @@ def draw_gear(category, key, level=1):
 def gear_card(category, key, level):
     """PNG of a tool or weapon as it looks at this level."""
     code = item_ids.CODES.get((category, key), "")
-    if code.startswith(("ck", "cw")):  # cut this level's card out of the stacked upload
+    art = pictures.GEAR.get((category, key))
+    if not art and code.startswith(("ck", "cw")):
+        art = pictures.path("x" + code[2:])
+    if art:  # cut this level's card out of the stacked upload
         data = io.BytesIO()
-        with Image.open(pictures.path("x" + code[2:])) as source:
+        with Image.open(art) as source:
             top = H * (min(level, source.height // H) - 1)
             source.crop((0, top, W, top + H)).save(data, "PNG")
         data.seek(0)

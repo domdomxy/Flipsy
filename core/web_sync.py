@@ -234,8 +234,8 @@ class WebSync:
             staff = str(by) in await web_owner.owner_ids(self.bot) or str(by) in web_reports.shop_managers(self.bot)
             if not staff:
                 message = "That is not allowed."
-            elif action["type"] == "item_save":
-                message = await self.save_item(action["data"], by)
+            elif action["type"] == "item_save" or (action["type"] == "item_sale" and action["data"].get("upload")):
+                message = await self.save_item(action["data"], by, new=action["type"] == "item_save")
             else:
                 change = custom_items.change_sale if action["type"] == "item_sale" else custom_items.delete
                 message = change(action["data"])
@@ -293,7 +293,7 @@ class WebSync:
             problem = f"Discord refused the change: {error.text}"
         await self.bot.prefixes._remote("SET", f"notice:{guild.id}", problem or "Done.", "EX", 60)
 
-    async def save_item(self, data, by):
+    async def save_item(self, data, by, new=True):
         """A picture is too big for the queue, so the website leaves it under its own key."""
         upload = str(data.get("upload") or "")
         if not upload:
@@ -302,7 +302,8 @@ class WebSync:
         picture = re.fullmatch(r"[0-9a-f-]{36}", upload) and await self.bot.prefixes._remote("GET", key)
         if not picture:
             return "The picture didn't arrive. Choose it again."
-        message = custom_items.save(data, by, upload=picture)
+        message = (custom_items.save(data, by, upload=picture) if new
+                   else custom_items.change_sale(data, upload=picture))
         await self.bot.prefixes._remote("DEL", key)
         return message
 

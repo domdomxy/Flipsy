@@ -14,7 +14,8 @@ from core.ui import bot_name, reply
 
 from ..catalog import meta
 from .session import Line, Session
-from .speech import clean, voice_names
+from .browser import VoiceBrowser
+from .speech import clean, find_language, voice_details, voice_names
 from .storage import SpeechStore
 
 logger = logging.getLogger(__name__)
@@ -266,13 +267,27 @@ class TextToSpeech(commands.Cog, name="TTS"):
             self.store.set_user(ctx.author.id, "voice", chosen)
             await reply(ctx, "Voice saved", f"I'll read your messages with `{chosen}`.", "success")
 
-    @tts.command(name="voices", **meta("tts voices"))
-    @app_commands.describe(language="Language code, such as en, fr, ar or ar-TN")
-    async def voices(self, ctx, language: str = "en-US"):
+    @tts.command(name="voices", aliases=["languages"], **meta("tts voices"))
+    @app_commands.describe(language="Language or code, such as Arabic, fr or ar-TN (empty to browse all)")
+    async def voices(self, ctx, *, language: str = None):
         await ctx.defer(ephemeral=True)
-        matches = [n for n in await voice_names() if n.lower().startswith(language.lower())]
-        listed = "\n".join(f"`{n}`" for n in matches[:40]) or "No voice matches that language code."
-        await reply(ctx, f"Voices for {language} ({len(matches)})", listed, "brand")
+        voices = await voice_details()
+        found = find_language(voices, language) if language else None
+        if language and not found:
+            await reply(ctx, "Unknown language", f"Run `{ctx.prefix}tts voices` to browse them all.", "warning")
+            return
+
+        async def choose(interaction, voice):
+            self.store.set_user(interaction.user.id, "voice", voice)
+            session = self.sessions.get(interaction.guild_id)
+            state = interaction.user.voice
+            if session and state and state.channel == session.voice.channel:  # say its name as a sample
+                person = next(v["person"] for v in voices if v["name"] == voice).split(" ")[0]
+                session.add(self.make_line(interaction.user, person))
+            return f"Saved. I'll read your messages with `{voice}`."
+
+        view = VoiceBrowser(voices, ctx.author.id, choose, found)
+        view.message = await ctx.send(view=view, ephemeral=True)
 
     @tts.command(name="speed", **meta("tts speed"))
     @app_commands.describe(percent="-50 (slower) to 100 (faster), 0 is normal")
@@ -363,9 +378,12 @@ class TextToSpeech(commands.Cog, name="TTS"):
     async def find_voice(self, ctx, name):
         """The exact voice name, or None after telling the caller it doesn't exist."""
         await ctx.defer(ephemeral=True)
-        for voice in await voice_names():
-            if voice.lower() == name.lower():
-                return voice
+        voices = await voice_details()
+        wanted = name.lower()
+        matches = [v["name"] for v in voices if v["name"].lower() == wanted]
+        matches = matches or [v["name"] for v in voices if v["person"].lower() == wanted]  # "hedi"
+        if len(matches) == 1:
+            return matches[0]
         await reply(ctx, "Unknown voice",
                     f"Use `{ctx.prefix}tts voices <language>` to see the names.", "warning")
         return None

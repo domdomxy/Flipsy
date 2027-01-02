@@ -387,7 +387,7 @@ class Economy(EconomyCog):
 
             embed.set_image(url="attachment://delivery.png")
             wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
-            picture = discord.File(gear_hud.add(delivery_art.render(place),
+            picture = discord.File(gear_hud.add(delivery_art.render(place, wallet["upgrades"]),
                                                 gear_hud.tool_rows(wallet, kitchen.delivery_tools())), "delivery.png")
 
             unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)

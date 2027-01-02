@@ -203,6 +203,20 @@ def _apply_levels(path):
             kitchen.TOOL_USES[key] = pad(uses)
 
 
+def _art(path, query, *values):
+    _run(path, "CREATE TABLE IF NOT EXISTS shop_art (kind TEXT, key TEXT, image BLOB, PRIMARY KEY (kind, key))")
+    return _run(path, query, *values)
+
+
+def _apply_art(path):
+    pictures.GEAR.clear()
+    for kind, key, image in _art(path, "SELECT kind, key, image FROM shop_art"):
+        pictures.FOLDER.mkdir(parents=True, exist_ok=True)
+        file = pictures.path(f"b_{kind}_{key}")
+        file.write_bytes(image)
+        pictures.GEAR[kind, key] = file
+
+
 def _apply_edits(path):
     """Staff changes to built-in items."""
     from . import games, kitchen
@@ -218,7 +232,7 @@ def _apply_edits(path):
             catalog[key] = (name, about, price, *catalog[key][3:])
 
 
-def edit_builtin(kind, key, data, path=None):
+def edit_builtin(kind, key, data, path=None, upload=None):
     """Save a built-in item's name, description and price. Returns a problem, or None."""
     from . import kitchen
     from .item_info import name_of
@@ -231,12 +245,21 @@ def edit_builtin(kind, key, data, path=None):
     others = kitchen.UPGRADES if kind == "kitchen" else cosmetics.KINDS.get(kind, ({},))[0]
     if any(other != key and entry[0].lower() == name.lower() for other, entry in others.items()):
         return "That name is not available. Choose another."
+    image = None
+    if kind in ("weapons", "kitchen") and upload:
+        image = read_picture(upload, kind, int(data.get("levels") or 1) if uses_list(data) else 1)
+        if image is None:
+            return "Those cards couldn't be read. Use PNG, JPEG or WebP images."
     if kind in ("weapons", "kitchen") and data.get("uses"):
         prices, uses = later_prices(data), uses_list(data)
         if prices is None or not uses:
             return "Give every level a price and 1 to 1,000 uses."
         _levels(path, "INSERT OR REPLACE INTO shop_levels VALUES (?,?,?,?)",
                 kind, key, json.dumps(prices), json.dumps(uses))
+    if data.get("art") == "original":
+        _art(path, "DELETE FROM shop_art WHERE kind = ? AND key = ?", kind, key)
+    elif image:
+        _art(path, "INSERT OR REPLACE INTO shop_art VALUES (?,?,?)", kind, key, image)
     _edits(path, "INSERT OR REPLACE INTO shop_edits VALUES (?,?,?,?,?)", kind, key, name, about, int(price))
 
 
@@ -269,6 +292,7 @@ def load(path=None):
         catalog[key] = entry
     _apply_edits(path)
     _apply_levels(path)
+    _apply_art(path)
     cosmetics.SALES.clear()
     cosmetics.SALES.update({(kind, key): (starts, until) for kind, key, starts, until
                             in _run(path, "SELECT kind, key, starts, until FROM shop_sales")})
@@ -310,7 +334,7 @@ def sale_times(data, released=None):
     return starts, until, None
 
 
-def change_sale(data, path=None):
+def change_sale(data, path=None, upload=None):
     item = (str(data.get("kind")), str(data.get("key")))
     deleted = {(row["kind"], key_of(row)) for row in rows(path) if row["hidden"] == 2}
     if item not in item_ids.CODES or item in cosmetics.STARTERS or item in deleted:
@@ -318,7 +342,7 @@ def change_sale(data, path=None):
     starts, until, problem = sale_times(data, cosmetics.SALES.get(item, (None, None))[0])
     custom = {(row["kind"], key_of(row)) for row in rows(path)}
     if not problem and "price" in data and data["price"] and item not in custom:
-        problem = edit_builtin(*item, data, path)
+        problem = edit_builtin(*item, data, path, upload)
     if problem:
         return problem
     set_sale(*item, until, path, starts)
@@ -373,6 +397,8 @@ def listing():
         elif kind == "weapons" and key in games.DURABILITY:
             entry["prices"] = list(games.WEAPON_UPGRADES.get(key, ()))
             entry["uses"] = [games.durability(key, n) for n in range(1, len(entry["prices"]) + 2)]
+        if (kind, key) in pictures.GEAR:
+            entry["art"], entry["thumb"] = True, _thumb(f"b_{kind}_{key}")
         result.append(entry)
     return result
 

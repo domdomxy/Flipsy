@@ -36,6 +36,7 @@ PICTURES = {
     "deepfield": ("Hubble ultra deep field high rez edit1.jpg", 0.5),
 }
 _failed = {}  # key -> when the download last failed
+GEAR = {}  # (category, key): staff art replacing a built-in tool or weapon
 CUSTOM = {}  # staff uploads already on disk: key -> version, filled by custom_items.load
 
 

@@ -115,35 +115,87 @@ def _penthouse(image, d):
     d.rectangle([0, 228, W, 235], fill=(212, 172, 84), outline=INK)
 
 
-def _scooter(image, d):
+def _scooter(image, d, paint):
     _soft(image, "ellipse", [70, 298, 280, 326], (0, 0, 0, 130), 6)
     for x in (112, 236):  # wheels
         d.ellipse([x - 27, 265, x + 27, 319], fill=(34, 30, 34), outline=INK)
         d.ellipse([x - 11, 281, x + 11, 303], fill=(196, 200, 210), outline=INK)
-    red = (214, 58, 52)
     d.polygon([(96, 270), (112, 244), (172, 244), (188, 286), (214, 286), (226, 222), (242, 222),
-               (250, 274), (226, 270), (206, 298), (138, 298), (130, 270)], fill=red, outline=INK)
+               (250, 274), (226, 270), (206, 298), (138, 298), (130, 270)], fill=paint, outline=INK)
     d.rounded_rectangle([122, 232, 176, 246], radius=6, fill=(48, 36, 34), outline=INK)  # seat
     d.line([(234, 224), (228, 200), (212, 198)], fill=INK, width=6)  # handlebar
     d.ellipse([238, 228, 254, 244], fill=(255, 232, 150), outline=INK)
-    d.rounded_rectangle([60, 190, 124, 246], radius=8, fill=(246, 184, 52), outline=INK)  # delivery bag
-    d.rectangle([60, 204, 124, 210], fill=(190, 130, 30))
-    d.pieslice([76, 210, 108, 240], 0, 180, fill=red, outline=INK)  # a bowl printed on it
-    for x in (84, 92, 100):
-        d.line([(x, 222), (x - 3, 217), (x, 213)], fill=INK, width=2)
+
+
+def _wheels(d, xs, radius):
+    for x in xs:
+        d.ellipse([x - radius, 319 - 2 * radius, x + radius, 319], fill=(34, 30, 34), outline=INK)
+        d.ellipse([x - radius + 8, 327 - 2 * radius, x + radius - 8, 311], fill=(196, 200, 210), outline=INK)
+
+
+def _bicycle(image, d, paint):
+    _soft(image, "ellipse", [70, 298, 280, 326], (0, 0, 0, 130), 6)
+    _wheels(d, (108, 244), 32)
+    for line in ([(108, 287), (150, 240), (214, 240), (178, 287), (108, 287)], [(178, 287), (140, 222)],
+                 [(244, 287), (208, 214), (232, 208)]):
+        d.line(line, fill=paint, width=8)
+    d.rounded_rectangle([124, 214, 158, 224], radius=5, fill=(48, 36, 34), outline=INK)
+
+
+def _car(image, d, paint):
+    _soft(image, "ellipse", [50, 298, 310, 328], (0, 0, 0, 130), 6)
+    d.polygon([(110, 252), (140, 206), (232, 206), (270, 252)], fill=paint, outline=INK)
+    for window in ([(126, 250), (148, 216), (180, 216), (180, 250)], [(192, 250), (192, 216), (224, 216), (252, 250)]):
+        d.polygon(window, fill=(186, 222, 240), outline=INK)
+    d.rounded_rectangle([58, 248, 314, 300], radius=20, fill=paint, outline=INK)
+    d.ellipse([296, 260, 312, 276], fill=(255, 232, 150), outline=INK)
+    _wheels(d, (112, 258), 25)
+
+
+def _walker(image, d, paint):
+    _soft(image, "ellipse", [110, 304, 210, 326], (0, 0, 0, 130), 5)
+    d.line([(158, 270), (140, 316)], fill=INK, width=12)
+    d.line([(166, 270), (188, 316)], fill=INK, width=12)
+    d.rounded_rectangle([140, 206, 180, 276], radius=14, fill=paint, outline=INK)
+    d.ellipse([144, 168, 180, 204], fill=(232, 184, 148), outline=INK)
+    d.pieslice([142, 164, 182, 200], 180, 360, fill=paint, outline=INK)
+
+
+def _bag(d, x, y):
+    """The delivery bag with a bowl on it, its top left corner at x, y."""
+    d.rounded_rectangle([x, y, x + 64, y + 56], radius=8, fill=(246, 184, 52), outline=INK)
+    d.rectangle([x, y + 14, x + 64, y + 20], fill=(190, 130, 30))
+    d.pieslice([x + 16, y + 20, x + 48, y + 50], 0, 180, fill=(214, 58, 52), outline=INK)
+    for left in (x + 24, x + 32, x + 40):
+        d.line([(left, y + 32), (left - 3, y + 27), (left, y + 23)], fill=INK, width=2)
+
+
+# best first: (upgrade key, drawing, where the bag sits)
+VEHICLES = (("car", _car, (74, 150)), ("scooter", _scooter, (60, 190)), ("bicycle", _bicycle, (66, 170)))
+PAINT = {1: (214, 58, 52), 2: (44, 148, 150), 3: (232, 178, 40)}  # changes with the vehicle's level
+
+
+def _ride(image, d, upgrades):
+    for key, drawing, spot in VEHICLES:
+        level = upgrades.get(key, 0)
+        if level:
+            drawing(image, d, PAINT[min(level, 3)])
+            return _bag(d, *spot)
+    _walker(image, d, PAINT[1])
+    _bag(d, 90, 206)
 
 
 SCENES = {"Neighborhood Alley": _alley, "Downtown Office": _office,
           "Neon Night Market": _market, "Royal Penthouse": _penthouse}
 
 
-def render(place):
+def render(place, upgrades=None):
     """PNG of the delivery, as a file-like object."""
     image = Image.new("RGB", (W * S, H * S))
     d = KitchenPen(image)
     if not world.backdrop("place", place, image):
         SCENES.get(place, _alley)(image, d)
-    _scooter(image, d)
+    _ride(image, d, upgrades or {})
     data = io.BytesIO()
     image.resize((W, H), Image.LANCZOS).save(data, "PNG")
     data.seek(0)
