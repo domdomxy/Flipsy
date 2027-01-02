@@ -1,4 +1,5 @@
 """Noodles: claim daily, cook dishes, fill the recipe book and upgrade your stall."""
+import asyncio
 import time
 from typing import Literal
 
@@ -203,8 +204,10 @@ class Economy(EconomyCog):
         embed = cook_embed(ctx, result)
         embed.set_image(url="attachment://kitchen.png")
         wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
-        picture = discord.File(gear_hud.add(kitchen_art.render(result["kitchen"], result["rarity"]),
-                                            gear_hud.tool_rows(wallet, kitchen.COOKING_TOOLS)), "kitchen.png")
+        drawn = await asyncio.to_thread(  # drawing must not freeze the rest of the bot
+            lambda: gear_hud.add(kitchen_art.render(result["kitchen"], result["rarity"]),
+                                 gear_hud.tool_rows(wallet, kitchen.COOKING_TOOLS)))
+        picture = discord.File(drawn, "kitchen.png")
         view = LocationSelectView(
             embed, self.wallets, ctx.author.id, "kitchen", choices, result["kitchen"], locked)
         await ctx.send(file=picture, view=view)
@@ -387,8 +390,10 @@ class Economy(EconomyCog):
 
             embed.set_image(url="attachment://delivery.png")
             wallet = self.wallets.wallet(ctx.guild.id, ctx.author.id)
-            picture = discord.File(gear_hud.add(delivery_art.render(place, wallet["upgrades"]),
-                                                gear_hud.tool_rows(wallet, kitchen.delivery_tools())), "delivery.png")
+            drawn = await asyncio.to_thread(
+                lambda: gear_hud.add(delivery_art.render(place, wallet["upgrades"]),
+                                     gear_hud.tool_rows(wallet, kitchen.delivery_tools())))
+            picture = discord.File(drawn, "delivery.png")
 
             unlocked = kitchen.unlocked_places(self.economy_level(ctx) if hasattr(self, "bot") else 0)
             if len(unlocked) > 1:

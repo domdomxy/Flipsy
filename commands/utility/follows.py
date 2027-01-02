@@ -131,10 +131,11 @@ class Follows(commands.Cog):
         role = channel.guild.get_role(follow["role_id"])
         new = unannounced(follow["platform"], posts, seen)
         if follow["platform"] == "youtube":
-            found = f"{len(posts)} video(s) found, {len(new)} new"
+            source = "Videos page" if posts and posts[0].get("fallback") else "feed"
+            found = f"“{name}”: {len(posts)} video(s) in the {source}, {len(new)} new"
             if self.checked.get(follow["id"]) != found:  # said once, then only when it changes
                 self.checked[follow["id"]] = found
-                logger.info("YouTube %s: %s", follow["account"], found)
+                logger.info("YouTube %s %s", follow["account"], found)
         if needs_baseline(posts, seen):
             self.store.saw(follow["id"], seen + [p["id"] for p in posts])  # a starting point for next time
             return

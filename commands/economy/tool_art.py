@@ -3,6 +3,7 @@
 Level 1 is plain metal and wood, level 2 is copper with extra fittings, and level 3 is
 gold with a glow. Drawn on an 800x340 grid at twice the size, then scaled down.
 """
+import functools
 import io
 import math
 
@@ -62,8 +63,11 @@ class Art:
             ramp.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)) + (255,))
         fill = Image.new("RGBA", self.image.size)
         fill.paste(ramp.resize((box[2] - box[0], ramp.height)), (box[0], box[1]))
-        edge = mask.filter(ImageFilter.MaxFilter(4 * K + 1))
-        self.image.paste(Image.new("RGBA", self.image.size, INK + (255,)), (0, 0), edge)
+        # outline only the shape's own area: filtering the whole canvas took seconds for each tool
+        pad = 2 * K + 1
+        area = (box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)
+        edge = mask.crop(area).filter(ImageFilter.MaxFilter(4 * K + 1))
+        self.image.paste(INK + (255,), area, edge)
         self.image.paste(fill, (0, 0), mask)
         self.d = ImageDraw.Draw(self.image)
 
@@ -267,7 +271,12 @@ TOOLS = {"bicycle": bicycle, "scooter": scooter, "gps": gps, "car": car, "pot": 
          "bag": bag, "charm": charm}
 
 
-def draw_tool(key, level):
-    art = Art(min(max(level, 1), 3))
+@functools.lru_cache(maxsize=None)  # the same tool and level always look the same
+def _tool_png(key, level):
+    art = Art(level)
     TOOLS[key](art)
-    return art.png()
+    return art.png().getvalue()
+
+
+def draw_tool(key, level):
+    return io.BytesIO(_tool_png(key, min(max(level, 1), 3)))

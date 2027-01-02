@@ -235,12 +235,13 @@ def parse_videos_page(text):
                 walk(item)
         if not isinstance(node, dict):
             return
-        new, old = node.get("lockupViewModel"), node.get("videoRenderer")
+        new, old = node.get("lockupViewModel"), node.get("videoRenderer") or node.get("gridVideoRenderer")
         if new and new.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO":
             title = new.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content")
             videos.setdefault(new["contentId"], title)
         elif old and old.get("videoId"):
-            videos.setdefault(old["videoId"], "".join(run.get("text", "") for run in old.get("title", {}).get("runs", [])))
+            videos.setdefault(old["videoId"], old.get("title", {}).get("simpleText") or "".join(
+                run.get("text", "") for run in old.get("title", {}).get("runs", [])))
         for value in node.values():
             walk(value)
 
@@ -254,14 +255,25 @@ def parse_videos_page(text):
 
 
 async def youtube(session, account):
+    async def videos_page():
+        return parse_videos_page(await fetch(session, f"https://www.youtube.com/channel/{account}/videos"))
+
     try:
-        return parse_feed(await fetch(session, f"https://www.youtube.com/feeds/videos.xml?channel_id={account}"))
+        name, posts = parse_feed(await fetch(session, f"https://www.youtube.com/feeds/videos.xml?channel_id={account}"))
     except aiohttp.ClientResponseError as error:
         if error.status != 404 and error.status < 500:
             raise
         # YouTube's feed fails for hours at a time, so read the channel page instead
         logger.info("YouTube feed for %s answered %s, reading the Videos page", account, error.status)
-        return parse_videos_page(await fetch(session, f"https://www.youtube.com/channel/{account}/videos"))
+        return await videos_page()
+    if posts:
+        return name, posts
+    try:  # the feed can stay empty for a new upload that the channel page already shows
+        page_name, page_posts = await videos_page()
+    except EXPECTED as error:
+        logger.info("YouTube Videos page for %s couldn't be read: %s", account, error)
+        return name, posts
+    return page_name or name, page_posts
 
 
 def needs_baseline(posts, seen):
