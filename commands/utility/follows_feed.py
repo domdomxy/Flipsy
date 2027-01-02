@@ -245,9 +245,10 @@ def parse_videos_page(text):
             walk(value)
 
     walk(data.get("contents", {}))
-    if not videos:
+    channel = data.get("metadata", {}).get("channelMetadataRenderer")
+    if not videos and not channel:  # a real channel with no videos yet is fine
         raise ValueError("YouTube's video list couldn't be read.")
-    name = data.get("metadata", {}).get("channelMetadataRenderer", {}).get("title", "")
+    name = (channel or {}).get("title", "")
     return name, [{"id": f"yt:video:{key}", "title": title or "New video", "summary": "", "fallback": True,
                    "url": f"https://www.youtube.com/watch?v={key}"} for key, title in list(videos.items())[:15]][::-1]
 
@@ -263,6 +264,12 @@ async def youtube(session, account):
         return parse_videos_page(await fetch(session, f"https://www.youtube.com/channel/{account}/videos"))
 
 
+def needs_baseline(posts, seen):
+    """The Videos page shares nothing with what was known, so old and new can't be told apart.
+    Nothing known at all means the channel had no videos, so every video is new."""
+    return bool(seen and posts and posts[0].get("fallback")) and not any(post["id"] in seen for post in posts)
+
+
 def unannounced(platform, posts, seen):
     """The posts (oldest first) to announce."""
     if platform == "youtube":
@@ -270,7 +277,7 @@ def unannounced(platform, posts, seen):
         known = [i for i, post in enumerate(posts) if post["id"] in seen]
         if known:
             posts = posts[known[-1] + 1:]
-        elif posts and posts[0].get("fallback"):
+        elif needs_baseline(posts, seen):
             return []
     return [post for post in posts if post["id"] not in seen][-3:]
 

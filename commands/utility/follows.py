@@ -8,7 +8,7 @@ from discord.ext import commands, tasks
 from core.ui import reply
 
 from ..catalog import meta
-from .follows_feed import EXPECTED, MAX_FOLLOWS, PLATFORMS, explain, FollowStore, latest, new_session, resolve, unannounced
+from .follows_feed import EXPECTED, MAX_FOLLOWS, PLATFORMS, explain, FollowStore, latest, new_session, resolve, needs_baseline, unannounced
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,7 @@ def announcement(platform, name, post, url):
 class Follows(commands.Cog):
     def __init__(self, bot):
         self.bot, self.store = bot, FollowStore()
+        self.checked = {}  # follow id: what the last check found
 
     async def cog_load(self):
         self.check.start()
@@ -129,7 +130,12 @@ class Follows(commands.Cog):
             return
         role = channel.guild.get_role(follow["role_id"])
         new = unannounced(follow["platform"], posts, seen)
-        if not new and posts and posts[0].get("fallback") and not any(p["id"] in seen for p in posts):
+        if follow["platform"] == "youtube":
+            found = f"{len(posts)} video(s) found, {len(new)} new"
+            if self.checked.get(follow["id"]) != found:  # said once, then only when it changes
+                self.checked[follow["id"]] = found
+                logger.info("YouTube %s: %s", follow["account"], found)
+        if needs_baseline(posts, seen):
             self.store.saw(follow["id"], seen + [p["id"] for p in posts])  # a starting point for next time
             return
         for post in new:
