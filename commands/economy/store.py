@@ -304,12 +304,12 @@ class Wallets:
             wallet["balance"] += self._staked(db, guild_id, user_id)
         self._change(guild_id, user_id, action)
 
-    def award(self, guild_id, cooks, winners):
-        """Split every cook's held entry between the winners, all at once. Returns {winner: share}."""
+    def award(self, guild_id, cooks, winners, bonus=0):
+        """Split every held entry, plus the multiplier bonus, between the winners at once. Returns {winner: share}."""
         with closing(sqlite3.connect(self.path)) as db:
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                total = sum(self._staked(db, guild_id, user_id) for user_id in cooks)
+                total = bonus + sum(self._staked(db, guild_id, user_id) for user_id in cooks)
                 part, left = divmod(total, len(winners))
                 shares = {user_id: part + (seat < left) for seat, user_id in enumerate(winners)}
                 for user_id, share in shares.items():

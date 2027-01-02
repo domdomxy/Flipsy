@@ -89,6 +89,7 @@ class Table:
         self.bowls = {}     # member still cooking: right courses so far
         self.entries = {}   # everyone who paid in, until the pot is paid out
         self.earned = {}    # coins each cook has banked from their bowl
+        self.risks = {}     # times each cook risked it and the pot held
         self.extra = {}     # quick and rush bonuses riding on their bowl
         self.misses = {}
         self.results = []   # what became of everyone, for the last screen
@@ -105,7 +106,7 @@ class Table:
         self.tasks = set()
 
     async def post(self, view):
-        """Show a step. The whole game lives in one message."""
+        """Show a step. The lobby has one message and the game another."""
         async with self.lock:
             if self.message:
                 try:
@@ -114,7 +115,7 @@ class Table:
                     return
                 except discord.HTTPException:  # deleted or refused: carry on in a new one
                     pass
-            send = self.ctx.channel.send if self.message else self.ctx.send
+            send = self.ctx.channel.send if self.message or self.started else self.ctx.send
             sent = await send(view=view, allowed_mentions=NO_PINGS)
             # Edit as the bot: a slash reply's own handle stops working after 15 minutes.
             view.message = self.message = self.ctx.channel.get_partial_message(sent.id)
@@ -175,8 +176,15 @@ class Table:
         self.cog.busy.add(user_id)
         return None
 
+    def multiplier(self, user_id):
+        return rules.MULTIPLIERS[self.risks.get(user_id, 0)]
+
+    def bonus(self):
+        """What the multipliers add on top of the entries."""
+        return sum(round(amount * (self.multiplier(user) - 1)) for user, amount in self.entries.items())
+
     def pot_total(self):
-        return sum(self.entries.values())
+        return sum(self.entries.values()) + self.bonus()
 
     def value(self, user_id):
         """The coins this cook's bowl has earned so far."""
@@ -194,10 +202,12 @@ class Table:
         self.earned[user_id] = amount + bonus
         self.scores[user_id] = (amount, amount)
         book = f" (+{coins(bonus)} new in the guest book)" if first else ""
-        self.results.append((amount, f"\U0001F963 <@{user_id}> served {coins(amount)}{book}"))
+        multi = f" · entry ×{self.multiplier(user_id):g}" if self.risks.get(user_id) else ""
+        self.results.append((amount, f"\U0001F963 <@{user_id}> served {coins(amount)}{multi}{book}"))
 
     def bust(self, user_id, why):
         del self.bowls[user_id]
+        self.risks.pop(user_id, None)  # the multiplier is lost with the bowl
         self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, 0, rules.XP_BUSTED)
         self.results.append((0, f"\U0001F4A8 <@{user_id}> {why}"))
 
@@ -209,7 +219,7 @@ class Table:
     def pay_out(self):
         """Hand the entries to the winners, or back to everyone if nobody won. Returns {winner: share}."""
         winners = self.winners()
-        shares = self.cog.wallets.award(self.ctx.guild.id, self.entries, winners) if winners else {}
+        shares = self.cog.wallets.award(self.ctx.guild.id, self.entries, winners, self.bonus()) if winners else {}
         for user_id in self.entries:
             self.cog.played[user_id] = time.time()
         return shares
@@ -267,7 +277,7 @@ class Table:
                 f"A **{self.guest}** sits down at midnight.\n"
                 f"-# {rules.GUESTS[self.guest][1]} guest · {coins(rules.GUESTS[self.guest][2])} "
                 "the first time you satisfy them",
-                f"**Cooks · {len(self.entries)}**\n{cooks()}\n**Pot: {coins(self.pot_total())}** · winner takes all",
+                f"**Cooks · {len(self.entries)}**\n{cooks()}\nPot: {coins(self.pot_total())} · winner takes all",
                 f"-# Entry {rules.MIN_ENTRY:,} to {rules.MAX_ENTRY:,} · <@{self.ctx.author.id}> starts the pot · "
                 + (f"{waiting} more needed" if waiting else "ready to cook")
                 + f" · closes <t:{closes}:R>",
@@ -333,6 +343,10 @@ class Table:
             await self.close(view, "The Midnight Pot",
                              "The pot was put away. Everyone got their noodles back.", kind="info")
             return False
+        await self.close(view, "\U0001F372 The Midnight Pot",
+                         f"**Cooking has started** for the {self.guest}.\n{cooks()}\n"
+                         f"Pot: {coins(self.pot_total())} · winner takes all")
+        self.message = None  # the game gets a message of its own
         return True
 
     def heat(self, course):
@@ -342,6 +356,7 @@ class Table:
     def table_text(self):
         """Every cook still in: lives and what their bowl is worth."""
         lines = [f"{chr(0x2764) * (rules.HEARTS - self.misses[user])} <@{user}> · {coins(self.value(user))}"
+                 f" · ×{self.multiplier(user):g}"
                  for user in list(self.bowls)[:rules.SHOWN]]
         if len(self.bowls) > rules.SHOWN:
             lines.append(f"-# and {len(self.bowls) - rules.SHOWN} more")
@@ -364,8 +379,7 @@ class Table:
 
         def draw():
             view.show(self.title(), *([self.last] if self.last else []),
-                      f"{ask}\nEveryone has **different ingredients**. Tap yours in your private message.\n"
-                      "-# Can't see it? Press **My ingredients**.",
+                      f"{ask}\nTap yours in your private message.",
                       f"{self.table_text()}\n-# {len(picks)}/{len(self.bowls)} cooked · closes <t:{closes}:R>",
                       buttons=(view.button("My ingredients", discord.ButtonStyle.primary, mine),), kind=kind)
 
@@ -382,7 +396,7 @@ class Table:
                     button.emoji = rules.INGREDIENTS[name]
                     buttons.append(button)
                 private.show(self.title(), f"{ask}\nTap the ingredient that fits.",
-                             f"-# Only you can see this · closes <t:{closes}:R>", below=(buttons,), kind=kind)
+                             f"-# closes <t:{closes}:R>", below=(buttons,), kind=kind)
                 open_hands.append(private)
             return private
 
@@ -444,13 +458,11 @@ class Table:
             self.extra[right[0]] += rules.QUICK_BONUS
         dealt = [name for name in fits if any(name in hand for hand in (hands or {}).values())] or list(fits)[:1]
         answers = " · ".join(f"{rules.INGREDIENTS[name]} {name}" for name in dealt)
-        lines = [f"**Right answers: {answers}**"]
+        lines = [f"**Answer:** {answers}"]
         if right:
-            lines.append(f"\u2705 {rules.names(right)}\n-# \u26A1 <@{right[0]}> was quickest (+{rules.QUICK_BONUS})")
+            lines.append(f"\u2705 {rules.names(right)}")
         if wrong:
-            lines.append(f"\u274C {rules.names(wrong)} lost a \u2764")
-        elif len(right) > 1:
-            lines.append(f"-# \u2728 Perfect course! The pot cools by {rules.PERFECT_COOLS}%.")
+            lines.append(f"\u274C {rules.names(wrong)}")
         out = []
         for user in wrong:
             self.misses[user] += 1
@@ -471,12 +483,10 @@ class Table:
         def draw():
             view.show(
                 self.title(), self.last,
-                f"## \u26A0\uFE0F The pot is about to boil!\n"
-                f"\U0001F525 **{heat}%** it boils over · \U0001F60C **{100 - heat}%** it holds\n"
-                "-# Risk it: cook on for a bigger bowl, but lose it all if the pot boils over.\n"
-                "-# Serve my bowl: keep what it's worth now.",
+                f"## \u26A0\uFE0F {heat}% boil-over risk\n"
+                "Risk it to raise your multiplier. A boil-over takes your bowl and multiplier.",
                 f"{self.table_text()}\n-# {len(chosen)}/{len(self.bowls) + len(chosen - staying)} decided · "
-                f"no answer means serve · closes <t:{closes}:R>",
+                f"no answer serves · closes <t:{closes}:R>",
                 buttons=(view.button("Serve my bowl", discord.ButtonStyle.success, choose(False)),
                          view.button("Risk it", discord.ButtonStyle.danger, choose(True))), kind="warning")
 
@@ -512,6 +522,8 @@ class Table:
         await self.post(view)
         await asyncio.sleep(2.5)
         if not rules.boils(heat):
+            for user in self.bowls:  # only cooks who risked it are still here
+                self.risks[user] = self.risks.get(user, 0) + 1
             self.last = f"\U0001F60C The pot held at {heat}%."
             return False
         for user in list(self.bowls):
@@ -532,7 +544,7 @@ class Table:
         if len(ranked) > rules.SHOWN:
             board += f"\n-# and {len(ranked) - rules.SHOWN} more"
         shares = self.pay_out()
-        lines = [f"<@{user}> won **{coins(share + self.earned.get(user, 0))}**\n"
+        lines = [f"<@{user}> won {coins(share + self.earned.get(user, 0))}\n"
                  f"-# {coins(share)} from the pot + {coins(self.earned.get(user, 0))} from cooking"
                  for user, share in list(shares.items())[:rules.SHOWN]]
         if len(shares) > rules.SHOWN:
@@ -589,6 +601,7 @@ class Book(discord.ui.LayoutView):
                 "**2. Cook.** You get your own ingredients in a private message. Tap the one the customer wants.\n"
                 "-# Everyone's are different. Right answers grow your bowl.\n"
                 "**3. Serve or risk it.** A warning shows the boil-over chance before each new course.\n"
+                f"-# Each risk that holds multiplies your entry in the pot: {' → '.join(f'×{m:g}' for m in rules.MULTIPLIERS[1:])}\n"
                 f"Bowls: {' → '.join(f'{value - rules.VALUES[0]:,}' for value in rules.VALUES[1:])}\n"
                 f"-# \U0001F525 The longer you risk it, the likelier the pot boils over and takes your bowl.\n"
                 f"-# \u2764 You have {rules.HEARTS} hearts. A wrong or missed answer costs one.\n"

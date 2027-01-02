@@ -28,25 +28,25 @@ class PotTests(unittest.TestCase):
             table = Table(cog, MagicMock())
             for user in (1, 2):
                 wallets.agree(1, user, RULES_VERSION)
-                wallets.adjust(1, user, 500)
+                wallets.adjust(1, user, 20000)
             self.assertIsNone(table.join(1))
             self.assertIsNone(table.join(1))  # the same entry again costs nothing
-            self.assertEqual(wallets.wallet(1, 1)["balance"], 400)
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 20000 - rules.ENTRY)
             table.refund()
-            self.assertEqual(wallets.wallet(1, 1)["balance"], 500)
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 20000)
             table.join(1)
             table.join(2)
             table.resolve("sea", {1: "Shrimp"})  # 2 didn't cook and loses a heart
             self.assertEqual(table.value(1), rules.VALUES[1] - rules.VALUES[0] + rules.QUICK_BONUS)
             table.resolve("sea", {1: "Shrimp"})  # and is out on the second miss
             self.assertNotIn(2, table.bowls)
-            self.assertEqual(wallets.wallet(1, 2)["balance"], 400)
+            self.assertEqual(wallets.wallet(1, 2)["balance"], 20000 - rules.ENTRY)
             worth = table.value(1)
             table.serve(1)
-            self.assertEqual(table.pay_out(), {1: 200})
+            self.assertEqual(table.pay_out(), {1: 2 * rules.ENTRY})
             table.refund()  # nothing is returned after the payout
-            self.assertEqual(wallets.wallet(1, 1)["balance"], 600 + worth)
-            self.assertEqual(wallets.wallet(1, 2)["balance"], 400)
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 20000 + rules.ENTRY + worth)
+            self.assertEqual(wallets.wallet(1, 2)["balance"], 20000 - rules.ENTRY)
             self.assertFalse(cog.busy)
             self.assertTrue(table.join(1))  # cooldown
 
@@ -65,7 +65,7 @@ class PotRoundTests(unittest.IsolatedAsyncioTestCase):
             table = Table(cog, MagicMock())
             for user in (1, 2):
                 wallets.agree(1, user, RULES_VERSION)
-                wallets.adjust(1, user, 500)
+                wallets.adjust(1, user, 20000)
                 table.ctx.guild.id = 1
                 table.join(user)
             table.post, table.close = AsyncMock(), AsyncMock()
@@ -93,7 +93,7 @@ class PotHandTests(unittest.IsolatedAsyncioTestCase):
             sent = {}
             for user in (1, 2):
                 wallets.agree(1, user, RULES_VERSION)
-                wallets.adjust(1, user, 500)
+                wallets.adjust(1, user, 20000)
                 table.join(user)
                 tap = MagicMock()
                 async def send(user=user, **options):
@@ -143,17 +143,18 @@ class PotHandTests(unittest.IsolatedAsyncioTestCase):
             table.ctx.guild.id = 1
             for user in (1, 2, 3):
                 wallets.agree(1, user, RULES_VERSION)
-                wallets.adjust(1, user, 2000)
+                wallets.adjust(1, user, 20000)
             self.assertTrue(table.join(1, rules.MIN_ENTRY - 1))
             self.assertTrue(table.join(1, rules.MAX_ENTRY + 1))
-            for user, amount in ((1, 100), (1, 301), (2, 50), (3, 50)):
+            for user, amount in ((1, 2500), (1, 3001), (2, 2500), (3, 2500)):
                 self.assertIsNone(table.join(user, amount))
-            self.assertEqual(wallets.wallet(1, 1)["balance"], 2000 - 301)
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 20000 - 3001)
             table.scores = {1: (40, 40), 2: (40, 40)}
-            self.assertEqual(table.pay_out(), {1: 201, 2: 200})
+            table.risks = {3: 2}  # 20% on top of 2,500
+            self.assertEqual(table.pay_out(), {1: 4251, 2: 4250})
             table.refund()
             wallets.refund_held()
-            self.assertEqual(sum(wallets.wallet(1, user)["balance"] for user in (1, 2, 3)), 6000)
+            self.assertEqual(sum(wallets.wallet(1, user)["balance"] for user in (1, 2, 3)), 60500)
 
     def test_a_change_you_cannot_afford_keeps_the_old_entry(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -177,7 +178,7 @@ class PotGameTests(unittest.IsolatedAsyncioTestCase):
                 table.ctx.guild.id = 1
                 for user in (1, 2):
                     wallets.agree(1, user, RULES_VERSION)
-                    wallets.adjust(1, user, 500)
+                    wallets.adjust(1, user, 20000)
                     table.join(user)
                 table.lobby, table.post = AsyncMock(return_value=True), AsyncMock()
 
@@ -189,5 +190,8 @@ class PotGameTests(unittest.IsolatedAsyncioTestCase):
                     await table.play()
                 self.assertFalse(cog.busy)
                 balances = [wallets.wallet(1, user)["balance"] for user in (1, 2)]
-                self.assertEqual(sum(balances), 1000) if boiled else self.assertGreater(sum(balances), 1000)
+                self.assertEqual(sum(balances), 40000) if boiled else self.assertGreater(sum(balances), 40000)
+                self.assertEqual(table.multiplier(1), 1 if boiled else rules.MULTIPLIERS[-1])
+                if not boiled:  # both risked it four times: half of each entry on top
+                    self.assertGreaterEqual(sum(balances), 40000 + rules.ENTRY)
                 table.post.assert_called()
