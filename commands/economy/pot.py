@@ -30,8 +30,8 @@ class Phase(discord.ui.LayoutView):
     async def interaction_check(self, interaction):
         return await allow_interaction(interaction)
 
-    def show(self, title, *sections, buttons=(), kind="brand"):
-        """A box: the heading, each section under its own divider, then the buttons."""
+    def show(self, title, *sections, buttons=(), below=(), kind="brand"):
+        """A box: the heading, each section under its own divider, then the buttons. below sits under the box."""
         items = [discord.ui.TextDisplay(f"### {title}")]
         for section in sections:
             items += [discord.ui.Separator(), discord.ui.TextDisplay(section)]
@@ -40,6 +40,8 @@ class Phase(discord.ui.LayoutView):
             items += [discord.ui.ActionRow(*buttons[start:start + 3]) for start in range(0, len(buttons), 3)]
         self.clear_items()
         self.add_item(discord.ui.Container(*items, accent_colour=COLORS[kind]))
+        if below:
+            self.add_item(discord.ui.ActionRow(*below))
 
     def button(self, label, style, callback, disabled=False):
         item = discord.ui.Button(label=label, style=style, disabled=disabled)
@@ -210,8 +212,8 @@ class Table:
                 + (f"{waiting} more needed" if waiting else "ready to cook")
                 + f" · closes <t:{closes}:R>",
                 buttons=(view.button("Join", discord.ButtonStyle.success, join),
-                         view.button("Leave", discord.ButtonStyle.secondary, leave),
-                         view.button("Start cooking", discord.ButtonStyle.primary, start, disabled=bool(waiting)),
+                         view.button("Leave", discord.ButtonStyle.secondary, leave)),
+                below=(view.button("Start cooking", discord.ButtonStyle.primary, start, disabled=bool(waiting)),
                          view.button("How to play", discord.ButtonStyle.secondary, explain),
                          view.button("Cancel", discord.ButtonStyle.danger, cancel)))
 
@@ -390,7 +392,7 @@ class Table:
         self.last = "\n".join(lines)
 
     async def decide(self):
-        """Serve now and keep the bowl, or stay for a bigger one. Silence serves."""
+        """The boil-over warning: serve now and keep the bowl, or risk it. Silence serves."""
         view, staying = Phase(), set()
         chosen = set()
         closes = int(time.time()) + rules.DECIDE_WAIT
@@ -399,12 +401,14 @@ class Table:
         def draw():
             view.show(
                 self.title(), self.last,
-                f"## Serve or stay?\n\U0001F525 **{heat}%** chance the pot boils over before the next course.\n"
-                "-# Serve: the bowl is yours. Stay: cook on for a bigger one, or lose it.",
+                f"## \u26A0\uFE0F The pot is about to boil!\n"
+                f"\U0001F525 **{heat}%** it boils over · \U0001F60C **{100 - heat}%** it holds\n"
+                "-# Risk it: cook on for a bigger bowl, but lose it all if the pot boils over.\n"
+                "-# Serve my bowl: keep what it's worth now.",
                 f"{self.table_text()}\n-# {len(chosen)}/{len(self.bowls) + len(chosen - staying)} decided · "
                 f"no answer means serve · closes <t:{closes}:R>",
                 buttons=(view.button("Serve my bowl", discord.ButtonStyle.success, choose(False)),
-                         view.button("Stay", discord.ButtonStyle.danger, choose(True))))
+                         view.button("Risk it", discord.ButtonStyle.danger, choose(True))), kind="warning")
 
         def choose(stay):
             async def pressed(interaction):
@@ -509,9 +513,9 @@ class Book(discord.ui.LayoutView):
                 "**2. Cook.** You get your own ingredients in a private message. Tap the one the customer wants.\n"
                 "-# Everyone's are different. Right answers grow your bowl.\n"
                 f"-# No right answer and you only get {rules.VALUES[0]} back.\n"
-                "**3. Serve or stay.** Serve to keep your bowl, or stay for a bigger one.\n"
+                "**3. Serve or risk it.** A warning shows the boil-over chance before each new course.\n"
                 f"Bowls: {' → '.join(f'{value:,}' for value in rules.VALUES[1:])}\n"
-                f"-# \U0001F525 The longer you stay, the likelier the pot boils over and takes your bowl.\n"
+                f"-# \U0001F525 The longer you risk it, the likelier the pot boils over and takes your bowl.\n"
                 f"-# \u2764 You have {rules.HEARTS} hearts. A wrong or missed answer costs one.\n"
                 f"-# \U0001F3C6 The biggest served bowl wins. If nobody served, the biggest lost bowl does.\n"
                 f"-# \u26A1 Be quickest for +{rules.QUICK_BONUS}. Rush orders pay +{rules.RUSH_BONUS}.\n"
