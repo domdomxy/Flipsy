@@ -49,7 +49,7 @@ class GameTests(unittest.TestCase):
             uses = [wallets.start_hunt(1, 2, 1000 * n)[1] for n in range(1, 11)]
             self.assertEqual(uses, list(range(9, -1, -1)))
             self.assertEqual(wallets.start_hunt(1, 2, 99999), ("slingshot", None))
-            self.assertEqual(wallets.arm(1, 2, "bow"), 1500)
+            self.assertEqual(wallets.arm(1, 2, "bow"), 100)
 
     def test_trade_moves_item_and_coins_together(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -61,7 +61,7 @@ class GameTests(unittest.TestCase):
             wallets.adjust(1, 3, 100)
             wallets.trade(1, 2, 3, "bow", 100)
             seller, buyer = wallets.wallet(1, 2), wallets.wallet(1, 3)
-            self.assertEqual((seller["weapon"], seller["balance"], buyer["balance"]), ("slingshot", 100, 0))
+            self.assertEqual((seller["weapon"], seller["balance"], buyer["balance"]), ("slingshot", 1500, 0))
             self.assertEqual(buyer["uses"]["bow"], 10)
             with self.assertRaises(EconomyError):
                 wallets.trade(1, 2, 3, "deer", 1)
@@ -72,7 +72,7 @@ class GameTests(unittest.TestCase):
             with self.assertRaises(EconomyError):
                 wallets.arm(1, 2, "bow")
             wallets.adjust(1, 2, 1500)
-            self.assertEqual(wallets.arm(1, 2, "bow"), 1500)
+            self.assertEqual(wallets.arm(1, 2, "bow"), 100)
             self.assertEqual(wallets.arm(1, 2, "slingshot"), 0)
             self.assertEqual(wallets.arm(1, 2, "bow"), 0)
             self.assertEqual(wallets.start_hunt(1, 2, 1000), ("bow", 9))

@@ -35,8 +35,8 @@ class EconomyTests(unittest.TestCase):
         self.wallets.deliver(1, 2, 100000)
         with self.assertRaises(EconomyError):
             self.wallets.deliver(1, 2, 100001)
-        bonuses = [self.wallets.cook(1, 3, 100000 + 60 * i)["goal"] for i in range(7)]
-        self.assertEqual(bonuses, [0, 0, 0, 0, 300, 0, 0])
+        bonuses = [self.wallets.cook(1, 3, 100000 + 60 * i)["goal"] for i in range(12)]
+        self.assertEqual(bonuses, [0] * 9 + [300, 0, 0])
 
     def test_place(self):
         self.assertIsNone(self.wallets.place(1, 2))

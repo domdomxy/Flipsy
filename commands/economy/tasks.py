@@ -145,6 +145,7 @@ class TaskDone(discord.ui.LayoutView):
         super().__init__(timeout=3600)
         self.cog, self.user_id, self.period = cog, user_id, finished[0][0]
         self.message = None
+        self.opening = False
         self.open = discord.ui.Button(emoji="\U0001F50D", style=discord.ButtonStyle.secondary)
         self.open.callback = self.show_tasks
         labels = ", ".join(f"`{label}`" for _, label in finished)
@@ -157,15 +158,20 @@ class TaskDone(discord.ui.LayoutView):
     async def show_tasks(self, interaction):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message("These aren't your tasks.", ephemeral=True)
+        if self.opening:
+            return await interaction.response.defer()
+        self.opening = True
         try:
-            await interaction.response.defer(ephemeral=True, thinking=True)
+            await interaction.response.defer()
+            view = TasksView(self.cog, interaction.guild, interaction.user, self.period)
+            files = await view.build()
+            # the notice itself turns into the checklist
+            view.message = await interaction.edit_original_response(
+                view=view, attachments=files, allowed_mentions=discord.AllowedMentions.none())
         except discord.NotFound:
-            return  # Discord stopped waiting (slow connection); pressing again works
-        view = TasksView(self.cog, interaction.guild, interaction.user, self.period)
-        files = await view.build()
-        view.message = await interaction.followup.send(
-            view=view, files=files, ephemeral=True, wait=True,
-            allowed_mentions=discord.AllowedMentions.none())
+            self.opening = False  # Discord stopped waiting, or the notice was deleted
+            return
+        self.stop()  # so this view's timeout can't overwrite the checklist
 
     async def on_timeout(self):
         self.open.disabled = True

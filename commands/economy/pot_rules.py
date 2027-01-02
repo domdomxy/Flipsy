@@ -3,19 +3,32 @@ import random
 
 ENTRY = 100
 MIN_PLAYERS = 2
-LOBBY_LIMIT = 600                                # seconds before an unstarted pot is refunded
-COOK_WAIT = 30                                   # seconds to tap an ingredient
-COOLDOWN = 300                                   # seconds between pots, per member
-CHOICES = 3                                      # ingredient buttons, only one of them right
-PATIENCE = 2                                     # failed rounds before the customer storms out
-GOAL = 3                                         # good rounds that satisfy the customer
-ROUND_GROWTH, OWN_MATCH, SATISFIED = 1.15, 1.05, 1.2
-FIRST_BONUS = 25                                 # noodles for the first right ingredient of a round
-PERFECT_GROWTH = 1.1                             # extra growth when every cook is right
-AFK_KEEP = 0.5                                   # share kept by someone who didn't cook
-XP = 15
-SHOWN = 15                                       # names listed before "and N more"
+LOBBY_LIMIT = 600          # seconds before an unstarted pot is refunded
+COOK_WAIT = 20             # seconds to tap an ingredient
+RUSH_WAIT = 10             # seconds in a rush order
+DECIDE_WAIT = 15           # seconds to choose between serving and staying
+COOLDOWN = 300             # seconds between pots, per member
+CHOICES = 4                # ingredient buttons, only one of them right
+HEARTS = 2                 # wrong or missed courses before a cook is out
+# What a bowl is worth after 0, 1, 2 ... right courses.
+VALUES = (80, 120, 150, 200, 280, 420)
+# Chance (%) that the pot boils over before each course, taking the bowl of everyone who stayed.
+HEAT = (0, 10, 20, 30, 40)
+COURSES = len(HEAT)
+PERFECT_COOLS = 5          # points off the next heat when every cook is right
+QUICK_BONUS = 10           # added to the bowl of the first right cook of a course
+RUSH_CHANCE, RUSH_BONUS = 0.25, 30
+GUEST_COURSES = 3          # right courses in a served bowl to win over the guest
+XP_SERVED, XP_BUSTED = 20, 5
+SHOWN = 15                 # names listed before "and N more"
 
+# From course 3 the customer only hints at what they want.
+HINTS = {
+    "sea": ("\u201cI miss the smell of the harbour.\u201d", "\u201cWhat did the fishermen bring in?\u201d"),
+    "heat": ("\u201cI want to feel my ears burn.\u201d", "\u201cWake me up. Make me sweat.\u201d"),
+    "crunch": ("\u201cI want to hear every bite.\u201d", "\u201cNothing soft, please.\u201d"),
+    "sweet": ("\u201cBring me dessert early.\u201d", "\u201cMy day was bitter. Fix that.\u201d"),
+}
 # craving: (what the customer asks for, {ingredient: icon})
 CRAVINGS = {
     "sea": ("\U0001F30A something from the sea",
@@ -50,30 +63,20 @@ def craving(previous=None, rng=random):
 
 
 def choices(key, rng=random):
-    """The buttons for a round: one ingredient that fits, the rest clearly from other cravings."""
+    """The buttons for a course: one ingredient that fits, one from each of the other cravings."""
     others = rng.sample([other for other in CRAVINGS if other != key], CHOICES - 1)
     picked = [rng.choice(list(CRAVINGS[name][1])) for name in (key, *others)]
     rng.shuffle(picked)
     return picked
 
 
-def needed(cooks):
-    """Right picks that make a good round: half the table, rounded up."""
-    return max(1, (cooks + 1) // 2)
+def order(key, course, rng=random):
+    """What the customer says: plain for the first two courses, a hint after that."""
+    return CRAVINGS[key][0] if course < 3 else rng.choice(HINTS[key])
 
 
-def judge(key, picks):
-    """picks: {player: ingredient}. Returns (who got it right, was it a good round)."""
-    landed = {player for player, item in picks.items() if item in CRAVINGS[key][1]}
-    return landed, bool(picks) and len(landed) >= needed(len(picks))
-
-
-def grow(bowl, landed, good):
-    if good:
-        bowl *= ROUND_GROWTH
-    if landed:
-        bowl *= OWN_MATCH
-    return bowl
+def boils(heat, rng=random):
+    return rng.random() * 100 < heat
 
 
 def names(users):

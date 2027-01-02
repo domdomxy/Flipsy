@@ -3,7 +3,7 @@ import random
 
 from .kitchen import MAX_BET
 
-HUNT_WAIT = 25
+HUNT_WAIT = 90
 COLUMNS, ROWS = 5, 3
 HUNT_TURNS = 12
 # The reward depends on how cleanly the animal was caught.
@@ -16,14 +16,14 @@ LOWEST_BONUS = 0.50
 # name: (price, shots, hit chance, reaches neighbouring squares)
 WEAPONS = {
     "slingshot": (0, 3, 0.45, False),
-    "bow": (1500, 3, 0.60, False),
-    "shotgun": (5000, 3, 0.65, True),
-    "rifle": (12000, 4, 0.70, False),
+    "bow": (100, 3, 0.60, False),
+    "shotgun": (400, 3, 0.65, True),
+    "rifle": (900, 4, 0.70, False),
 }
 # How many hunts a bought weapon lasts. The free slingshot never breaks.
-DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 20}
+DURABILITY = {"bow": 10, "shotgun": 15, "rifle": 25}
 # weapon: prices of level 2 and up
-WEAPON_UPGRADES = {"bow": (3000, 6000), "shotgun": (9000, 15000), "rifle": (18000, 30000)}
+WEAPON_UPGRADES = {"bow": (150, 250), "shotgun": (600, 900), "rifle": (1300, 2000)}
 WEAPON_USES = {}  # weapon: hunts at each level, when staff have set them
 
 
@@ -39,25 +39,25 @@ def accuracy_at(weapon, level=1):
 WEAPON_LEVELS = {"slingshot": 0, "bow": 0, "shotgun": 3, "rifle": 6}
 # name: (how often it appears, pay, chance it moves after your turn)
 ANIMALS = {
-    "rabbit": (40, 60, 0.27),
-    "duck": (30, 80, 0.32),
-    "deer": (18, 200, 0.22),
-    "boar": (10, 300, 0.19),
-    "wolf": (12, 450, 0.30),
-    "bear": (6, 700, 0.25),
-    "golden stag": (2, 1200, 0.42),
-    "squirrel": (30, 80, 0.32),
-    "frog": (40, 70, 0.27),
-    "crocodile": (10, 300, 0.19),
-    "goat": (18, 220, 0.22),
-    "eagle": (10, 350, 0.35),
-    "drake": (3, 1500, 0.42),
+    "rabbit": (40, 35, 0.27),
+    "duck": (30, 55, 0.32),
+    "deer": (18, 90, 0.22),
+    "boar": (10, 70, 0.19),
+    "wolf": (12, 120, 0.30),
+    "bear": (6, 110, 0.25),
+    "golden stag": (2, 400, 0.42),
+    "squirrel": (30, 40, 0.32),
+    "frog": (40, 40, 0.27),
+    "crocodile": (10, 140, 0.19),
+    "goat": (18, 75, 0.22),
+    "eagle": (10, 110, 0.35),
+    "drake": (3, 450, 0.42),
 }
 HUNT_AREAS = (
     (0, "Whispering Woods", 1.0, ("rabbit", "squirrel", "deer")),
-    (2, "Misty Marsh", 1.25, ("frog", "duck", "crocodile")),
-    (5, "Highland Ridge", 1.5, ("goat", "wolf", "eagle")),
-    (8, "Dragon's Hollow", 2.0, ("boar", "bear", "golden stag", "drake")),
+    (2, "Misty Marsh", 1.15, ("frog", "duck", "crocodile")),
+    (5, "Highland Ridge", 1.3, ("goat", "wolf", "eagle")),
+    (8, "Dragon's Hollow", 1.5, ("boar", "bear", "golden stag", "drake")),
 )
 
 

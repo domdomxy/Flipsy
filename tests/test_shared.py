@@ -31,10 +31,10 @@ class SharedEconomyTest(unittest.TestCase):
     def test_work_levels_up_and_pays_bonus_once(self):
         wallets = Wallets(self.folder / "economy.db")
         wallets.deliver(1, 7, 100000)
-        for n in range(1, 7):  # 7 deliveries are 105 XP: level 1
+        for n in range(1, 7):  # 7 deliveries are 280 XP: level 1
             wallets.deliver(2, 7, 100000 + 100000 * n)
         wallet = wallets.wallet(3, 7)
-        self.assertEqual((wallet["xp"], ranks.level_of(wallet["xp"])), (105, 1))
+        self.assertEqual((wallet["xp"], ranks.level_of(wallet["xp"])), (280, 1))
         before = wallet["balance"]
         wallets.adjust(1, 7, 0)
         self.assertEqual(wallets.wallet(1, 7)["balance"], before)

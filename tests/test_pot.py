@@ -10,15 +10,14 @@ from commands.economy.store import Wallets
 
 
 class PotTests(unittest.TestCase):
-    def test_every_round_offers_exactly_one_right_ingredient(self):
+    def test_every_course_offers_exactly_one_right_ingredient(self):
         for key, (_, fitting) in rules.CRAVINGS.items():
             for _ in range(50):
                 self.assertEqual(sum(name in fitting for name in rules.choices(key)), 1)
-        self.assertEqual(rules.judge("sea", {1: "Shrimp", 2: "Honey"}), ({1}, True))
-        self.assertFalse(rules.judge("sea", {1: "Honey", 2: "Chili", 3: "Squid"})[1])
+        self.assertEqual(len(rules.VALUES), rules.COURSES + 1)
+        self.assertFalse(rules.boils(0))
 
     def test_any_number_of_cooks_fits_in_the_box(self):
-        self.assertEqual(rules.needed(100), 50)
         self.assertLess(len(rules.names(range(10**17, 10**17 + 500))), 500)
 
     def test_entries_are_paid_refunded_and_cashed_out(self):
@@ -35,11 +34,14 @@ class PotTests(unittest.TestCase):
             self.assertEqual(wallets.wallet(1, 1)["balance"], 500)
             table.join(1)
             table.join(2)
-            table.resolve("sea", {1: "Shrimp"})  # 2 didn't cook and keeps half
-            self.assertEqual(wallets.wallet(1, 2)["balance"], 450)
-            self.assertGreater(table.bowls[1], rules.ENTRY)
-            table.leave(1)
-            self.assertGreater(wallets.wallet(1, 1)["balance"], 500)
+            table.resolve("sea", {1: "Shrimp"})  # 2 didn't cook and loses a heart
+            self.assertEqual(table.value(1), rules.VALUES[1] + rules.QUICK_BONUS)
+            table.resolve("sea", {1: "Shrimp"})  # and is out on the second miss
+            self.assertNotIn(2, table.bowls)
+            self.assertEqual(wallets.wallet(1, 2)["balance"], 400)
+            worth = table.value(1)
+            table.serve(1)
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 400 + worth)
             self.assertFalse(cog.busy)
             self.assertTrue(table.join(1))  # cooldown
 
@@ -65,4 +67,30 @@ class PotRoundTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(Phase, "wait_for", AsyncMock()), patch.object(table, "resolve", wraps=table.resolve) as scored:
                 await table.cook("sea")
             scored.assert_called_once()
-            self.assertEqual(table.bad, 1)
+            self.assertEqual(table.misses, {1: 1, 2: 1})
+
+class PotGameTests(unittest.IsolatedAsyncioTestCase):
+    async def test_whole_games_settle_every_entry(self):
+        """Play full games with everyone answering right and staying, with and without a boil-over."""
+        for boiled in (False, True):
+            with tempfile.TemporaryDirectory() as folder:
+                cog = MagicMock(busy=set(), played={})
+                cog.wallets = wallets = Wallets(Path(folder) / "e.db")
+                table = Table(cog, MagicMock())
+                table.ctx.guild.id = 1
+                for user in (1, 2):
+                    wallets.agree(1, user, RULES_VERSION)
+                    wallets.adjust(1, user, 500)
+                    table.join(user)
+                table.lobby, table.post = AsyncMock(return_value=True), AsyncMock()
+
+                async def cook(key):
+                    table.resolve(key, {user: next(iter(rules.CRAVINGS[key][1])) for user in table.bowls})
+
+                table.cook, table.decide = cook, AsyncMock()
+                with patch.object(rules, "boils", return_value=boiled), patch("asyncio.sleep", AsyncMock()):
+                    await table.play()
+                self.assertFalse(cog.busy)
+                paid = wallets.wallet(1, 2)["balance"] - 400
+                self.assertEqual(paid, 0) if boiled else self.assertGreaterEqual(paid, rules.VALUES[-1])
+                table.post.assert_called()

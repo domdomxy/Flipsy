@@ -2,10 +2,10 @@
 import math
 
 # XP per job. Gambling, trading and gifts give none, so coins can't buy levels.
-DAILY_XP = 50
+DAILY_XP = 100
 COOK_XP = 10
-DELIVER_XP = 15
-HUNT_XP = 20
+DELIVER_XP = 40
+HUNT_XP = 15
 LEVEL_BONUS = 100  # coins for reaching level N are N times this
 
 
@@ -25,9 +25,9 @@ def progress(xp):
 
 
 def gain(wallet, amount, multiplier=1.0):
-    """Add level-scaled XP to a wallet and pay the bonus for every level passed."""
+    """Add XP to a wallet and pay the bonus for every level passed."""
     before = level_of(wallet["xp"])
-    earned = max(1, round(amount * (1 + 0.15 * before) * multiplier))
+    earned = max(1, round(amount * multiplier))
     wallet["xp"] += earned
     for level in range(before + 1, level_of(wallet["xp"]) + 1):
         wallet["balance"] += level * LEVEL_BONUS

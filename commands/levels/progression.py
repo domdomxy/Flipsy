@@ -3,10 +3,11 @@ import math
 import random
 import re
 
-BASE_XP = (12, 18)     # random amount for any message that counts
+XP_WAIT = 60           # seconds before a member's messages earn again
+BASE_XP = (15, 25)     # random amount for a message that counts
 MAX_LENGTH_BONUS = 10  # +1 for every different word
 ATTACHMENT_BONUS = 5
-MAX_XP = 30            # per message
+MAX_XP = 35            # per message
 MIN_LETTERS = 4
 
 # Links, mentions, channel references and custom emojis say nothing by themselves.

@@ -4,22 +4,22 @@ from datetime import date, datetime, time, timedelta
 
 from core.config import COIN
 
-DAILY_BASE, STREAK_STEP, STREAK_CAP, WEEK_BONUS = 200, 25, 14, 500
-COOK_WAIT = 30              # seconds; the faster stove brings it down to 18
+DAILY_BASE, STREAK_STEP, STREAK_CAP, WEEK_BONUS = 300, 30, 10, 700
+COOK_WAIT = 60              # seconds; the faster stove brings it down to 37
 # Minutes before the next order, by where the last one went: further away takes longer.
-DELIVER_MINUTES = {"Neighborhood Alley": 20, "Downtown Office": 30,
-                   "Neon Night Market": 40, "Royal Penthouse": 50}
-DEFAULT_DELIVER_MINUTES = 30
+DELIVER_MINUTES = {"Neighborhood Alley": 15, "Downtown Office": 20,
+                   "Neon Night Market": 30, "Royal Penthouse": 40}
+DEFAULT_DELIVER_MINUTES = 25
 MAX_BET = 5000
-GOAL_COOKS, GOAL_BONUS = 5, 300   # cook this many times in a day (UTC) for a bonus
-BOOK_BONUS = 5000
+GOAL_COOKS, GOAL_BONUS = 10, 300   # cook this many times in a day (UTC) for a bonus
+BOOK_BONUS = 3000
 
 # rarity: (chance weight, lowest pay, highest pay, bonus the first time)
 RARITIES = {
-    "Common": (60, 20, 40, 50),
-    "Rare": (28, 50, 90, 150),
-    "Epic": (10, 120, 200, 400),
-    "Legendary": (2, 400, 600, 1500),
+    "Common": (60, 15, 30, 40),
+    "Rare": (28, 35, 60, 100),
+    "Epic": (10, 80, 130, 250),
+    "Legendary": (2, 250, 400, 800),
 }
 DISHES = {
     "Plain Ramen": "Common", "Miso Bowl": "Common", "Cup Noodles": "Common",
@@ -35,29 +35,29 @@ DISH_LEVELS = {
 }
 KITCHENS = (
     (0, "Street Cart", 1.0),
-    (2, "Cozy Diner", 1.2),
-    (5, "Noodle Bistro", 1.45),
-    (8, "Master Michelin Kitchen", 1.8),
+    (2, "Cozy Diner", 1.15),
+    (5, "Noodle Bistro", 1.3),
+    (8, "Master Michelin Kitchen", 1.5),
 )
 DELIVER_PLACES = (
-    (0, "Neighborhood Alley", (100, 180)),
-    (2, "Downtown Office", (160, 280)),
-    (4, "Neon Night Market", (250, 420)),
-    (7, "Royal Penthouse", (400, 650)),
+    (0, "Neighborhood Alley", (200, 320)),
+    (2, "Downtown Office", (350, 550)),
+    (4, "Neon Night Market", (550, 850)),
+    (7, "Royal Penthouse", (900, 1300)),
 )
 # key: (name, what each level does, price of level 1, 2, 3)
 UPGRADES = {
-    "pot": ("Bigger pot", "+15% cooking pay", (800, 2500, 7000)),
-    "stove": ("Faster stove", "13% shorter cooldown", (1000, 3000, 8000)),
-    "chopsticks": ("Lucky chopsticks", "better chance of rare dishes", (1500, 4000, 10000)),
-    "wok": ("Master wok", "+20% cooking XP", (2000, 5000, 12000)),
-    "knife": ("Chef's knife", "+10% cooking pay", (3000, 7000, 15000)),
-    "bag": ("Insulated bag", "+10% delivery pay", (4000, 9000, 18000)),
-    "charm": ("Lucky cat", "+4% chance of double cooking pay", (6000, 14000, 28000)),
-    "bicycle": ("Bicycle", "8% shorter delivery wait", (600, 1800, 4500)),
-    "scooter": ("Scooter", "8% shorter delivery wait", (3000, 7500, 15000)),
-    "gps": ("Phone GPS", "+5% chance of double delivery pay", (5000, 11000, 22000)),
-    "car": ("Delivery car", "+10% delivery pay", (12000, 25000, 50000)),
+    "pot": ("Bigger pot", "+10% cooking pay", (500, 1000, 1600)),
+    "stove": ("Faster stove", "13% shorter cooldown", (800, 1600, 3000)),
+    "chopsticks": ("Lucky chopsticks", "better chance of rare dishes", (350, 500, 700)),
+    "wok": ("Master wok", "+20% cooking XP", (1000, 2500, 5500)),
+    "knife": ("Chef's knife", "+8% cooking pay", (450, 800, 1300)),
+    "bag": ("Insulated bag", "+10% delivery pay", (1200, 3000, 6000)),
+    "charm": ("Lucky cat", "+6% chance of double cooking pay", (400, 650, 1000)),
+    "bicycle": ("Bicycle", "8% shorter delivery wait", (500, 1200, 2500)),
+    "scooter": ("Scooter", "8% shorter delivery wait", (1500, 3500, 7000)),
+    "gps": ("Phone GPS", "+5% chance of double delivery pay", (700, 1500, 2500)),
+    "car": ("Delivery car", "+10% delivery pay", (1800, 3000, 4500)),
 }
 # How long each level lasts. Deliveries are far rarer than cooks, so the bag counts in smaller numbers.
 TOOL_USES = {key: (150, 250, 400) for key in UPGRADES} | {key: (30, 50, 80) for key in ("bag", "bicycle", "scooter", "gps", "car")}
@@ -147,9 +147,9 @@ def cook(levels, rng=random, level=0, kitchen_name=None):
     dish = rng.choice([name for name, kind in available.items() if kind == rarity])
     _, low, high, _ = RARITIES[rarity]
     _, kitchen_mult = kitchen_for(level, kitchen_name)
-    pay = round(rng.randint(low, high) * (1 + 0.15 * power(levels, "pot"))
-                * (1 + 0.10 * power(levels, "knife")) * kitchen_mult)
-    if rng.random() < 0.04 * power(levels, "charm"):
+    pay = round(rng.randint(low, high) * (1 + 0.10 * power(levels, "pot"))
+                * (1 + 0.08 * power(levels, "knife")) * kitchen_mult)
+    if rng.random() < 0.06 * power(levels, "charm"):
         pay *= 2
     return dish, rarity, pay
 

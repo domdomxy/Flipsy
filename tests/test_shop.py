@@ -16,11 +16,11 @@ class ShopTest(unittest.TestCase):
             purchase(wallets, 1, 2, "weapons", "bow")
             purchase(wallets, 1, 2, "kitchen", "pot")
             wallet = wallets.wallet(1, 2)
-            self.assertEqual(wallet["balance"], 200)
+            self.assertEqual(wallet["balance"], 1900)
             weapons = offers(wallet, "weapons")
-            self.assertEqual((weapons["bow"].action, weapons["bow"].price), ("buy", 3000))  # level 2
+            self.assertEqual((weapons["bow"].action, weapons["bow"].price), ("buy", 150))  # level 2
             self.assertEqual(weapons["slingshot"].action, "equip")
-            self.assertEqual(offers(wallet, "kitchen")["pot"].price, 2500)
+            self.assertEqual(offers(wallet, "kitchen")["pot"].price, 1000)
 
 
 if __name__ == "__main__":

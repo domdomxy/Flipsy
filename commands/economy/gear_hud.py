@@ -11,10 +11,10 @@ NAME, SMALL = ImageFont.load_default(14), ImageFont.load_default(12)
 
 def effect_text(key, level):
     effect = kitchen.EFFECTS.get(key, key)
-    return {"pot": f"+{15 * level}% pay", "knife": f"+{10 * level}% pay", "bag": f"+{10 * level}% pay",
+    return {"pot": f"+{10 * level}% pay", "knife": f"+{8 * level}% pay", "bag": f"+{10 * level}% pay",
             "stove": f"-{min(13 * level, 60)}% wait", "ride": f"-{min(8 * level, 60)}% wait",
             "chopsticks": f"+{35 * level}% rare odds", "wok": f"+{20 * level}% XP",
-            "charm": f"{4 * level}% double pay", "tip": f"{5 * level}% double pay"}.get(effect, "")
+            "charm": f"{6 * level}% double pay", "tip": f"{5 * level}% double pay"}.get(effect, "")
 
 
 def tool_rows(wallet, keys):

@@ -1,5 +1,6 @@
 """XP earning, rank and leaderboard commands, and level role rewards."""
 import logging
+import time
 
 from typing import Literal
 
@@ -14,7 +15,7 @@ from ..catalog import meta
 from ..economy.store import Wallets
 from .cards import create_rank_card
 from .leaderboard import LeaderboardView
-from .progression import calculate_level, message_xp, normalize, progress_for
+from .progression import XP_WAIT, calculate_level, message_xp, normalize, progress_for
 from .storage import LevelStore
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ class Levels(commands.Cog):
         self.store = LevelStore(LEVELS_DATABASE)
         self.wallets = Wallets(ECONOMY_DATABASE)
         self.last_text = {}  # (guild, user) -> last rewarded message, normalized
+        self.last_award = {}  # (guild, user) -> when they last earned XP
 
     # ---- Earning XP
 
@@ -40,7 +42,10 @@ class Levels(commands.Cog):
         if not self.store.is_enabled(guild_id):
             return
 
-        # No cooldown: every message counts right away, but copy-pasting the same one doesn't.
+        # One reward a minute, so talking counts and flooding doesn't. Nor does a copy-paste.
+        now = time.monotonic()
+        if now - self.last_award.get((guild_id, user_id), -XP_WAIT) < XP_WAIT:
+            return
         text = normalize(message.content)
         if text and text == self.last_text.get((guild_id, user_id)):
             return
@@ -49,6 +54,7 @@ class Levels(commands.Cog):
         if not amount:
             return
         self.last_text[(guild_id, user_id)] = text
+        self.last_award[(guild_id, user_id)] = now
 
         old_level = calculate_level(self.store.total_xp(guild_id, user_id))
         self.store.add_xp(guild_id, user_id, amount)
