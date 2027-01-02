@@ -157,7 +157,10 @@ class TaskDone(discord.ui.LayoutView):
     async def show_tasks(self, interaction):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message("These aren't your tasks.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+        except discord.NotFound:
+            return  # Discord stopped waiting (slow connection); pressing again works
         view = TasksView(self.cog, interaction.guild, interaction.user, self.period)
         files = await view.build()
         view.message = await interaction.followup.send(

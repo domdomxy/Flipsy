@@ -1,4 +1,5 @@
 """The hunting game: buy weapons, aim with the buttons, shoot."""
+import asyncio
 import time
 
 import discord
@@ -24,15 +25,26 @@ class HuntView(discord.ui.LayoutView):
         super().__init__(timeout=90)
         self.cog, self.ctx, self.hunt, self.left, self.econ_level = cog, ctx, hunt, left, econ_level
         self.message = None
+        self.editing = asyncio.Lock()  # keeps quick presses showing in the order they were made
 
     def button(self, emoji=None, action=None, *args, style=discord.ButtonStyle.secondary):
         """A controller key; without an action it is a blank spacer."""
         item = discord.ui.Button(emoji=emoji, label=None if emoji else BLANK, style=style, disabled=action is None)
 
         async def pressed(interaction):
-            await self.act(interaction, action, *args)
+            if await self.acknowledge(interaction):
+                async with self.editing:
+                    await self.act(interaction, action, *args)
         item.callback = pressed
         return item
+
+    async def acknowledge(self, interaction):
+        """Answer at once: drawing and uploading the picture can take longer than Discord's 3 seconds."""
+        try:
+            await interaction.response.defer()
+        except discord.NotFound:
+            return False  # too late already, so nothing is changed and they can press again
+        return True
 
     def area_menu(self):
         select = discord.ui.Select(placeholder="Hunting ground", options=[
@@ -83,13 +95,15 @@ class HuntView(discord.ui.LayoutView):
     async def pick_area(self, interaction: discord.Interaction):
         chosen = interaction.data["values"][0]
         self.cog.wallets.set_choice(self.ctx.guild.id, self.ctx.author.id, "hunt_area", chosen)
+        if not await self.acknowledge(interaction):
+            return
         fresh = self.hunt.turns == HUNT_TURNS and self.hunt.shots == WEAPONS[self.hunt.weapon][1]
         if fresh and self.hunt.state == "playing":
             self.hunt = Hunt(self.hunt.weapon, level=self.econ_level, area=chosen, weapon_level=self.hunt.weapon_level)
             file = self.draw()
-            await interaction.response.edit_message(view=self, attachments=[file], allowed_mentions=NO_PINGS)
+            await interaction.edit_original_response(view=self, attachments=[file], allowed_mentions=NO_PINGS)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Hunting area set to **{chosen}** for your next hunt.", ephemeral=True)
 
     def broken_notice(self):
@@ -114,7 +128,7 @@ class HuntView(discord.ui.LayoutView):
 
     async def act(self, interaction, action, *args):
         if self.is_finished():
-            return await interaction.response.defer()
+            return
         action(*args)
         before = None
         if self.hunt.state != "playing":
@@ -123,10 +137,10 @@ class HuntView(discord.ui.LayoutView):
                 self.cog.wallets.trophy(self.ctx.guild.id, self.ctx.author.id, self.hunt.animal, self.hunt.pay)
             self.finish()
         file = self.draw()
-        await interaction.response.edit_message(view=self, attachments=[file], allowed_mentions=NO_PINGS)
+        await interaction.edit_original_response(view=self, attachments=[file], allowed_mentions=NO_PINGS)
         if self.left == 0 and self.hunt.state != "playing":
             await interaction.followup.send(self.broken_notice())
-        if before is not None:  # after answering, which Discord wants within 3 seconds
+        if before is not None:
             await self.cog.announce_level(self.ctx, before)
         if self.hunt.state != "playing":
             await self.remind()

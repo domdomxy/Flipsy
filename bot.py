@@ -15,8 +15,23 @@ async def main():
     if not token:
         raise RuntimeError("DISCORD_TOKEN is missing from .env")
 
-    async with Boomer() as bot:
-        await bot.start(token)
+    watcher = asyncio.create_task(watch_for_stalls())
+    try:
+        async with Boomer() as bot:
+            await bot.start(token)
+    finally:
+        watcher.cancel()
+
+
+async def watch_for_stalls():
+    """Warns when something freezes the bot, which makes buttons fail with "Unknown interaction"."""
+    loop = asyncio.get_running_loop()
+    while True:
+        before = loop.time()
+        await asyncio.sleep(0.5)
+        late = loop.time() - before - 0.5
+        if late > 1:
+            logging.getLogger("flipsy").warning("The bot froze for %.1f seconds", late)
 
 
 if __name__ == "__main__":
