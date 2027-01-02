@@ -131,6 +131,7 @@ COMMANDS = {
     'message send': _entry("utility", 'Send a plain message to a channel.', '<#channel> <text>', 'Manage Server', ['{prefix}message send #news Doors open at 8!']),
     'message embed': _entry("utility", 'Send an embed to a channel.', '<#channel> <title | text>', 'Manage Server', ['{prefix}message embed #news Movie night | Friday at 8']),
     'message edit': _entry("utility", 'Change the text of a message Flipsy sent.', '<link or ID> <text>', 'Manage Server', ['{prefix}message edit 123456789012345678 New text']),
+    'message source': _entry("utility", "Get a message's embed as JSON.", '<link or ID> (or reply to the message)', 'Manage Server', ['{prefix}message source 123456789012345678']),
     'trigger': _entry("utility", 'List the react and reply triggers.', '', 'Manage Server', ['{prefix}trigger']),
     "report": _entry("utility", "Report a user or server to the bot owner.", "[user]",
                      examples=["{prefix}report @someone"]),

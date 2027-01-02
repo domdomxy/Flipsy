@@ -1,4 +1,7 @@
 """Send and edit messages as Flipsy, the Discord side of the dashboard's Send a message page."""
+import io
+import json
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -27,7 +30,8 @@ class Messages(commands.Cog):
         prefix = ctx.clean_prefix
         await reply(ctx, "Messages", f"`{prefix}message send #channel Hello`\n"
                     f"`{prefix}message embed #channel Title | Text`\n"
-                    f"`{prefix}message edit <message link> New text`", "brand")
+                    f"`{prefix}message edit <message link> New text`\n"
+                    f"`{prefix}message source <message link>`", "brand")
 
     @message.command(name="send", **meta("message send"))
     @commands.guild_only()
@@ -66,6 +70,49 @@ class Messages(commands.Cog):
             problem = await web_posts.deliver(ctx.guild, ctx.author, channel, old, now["mode"], text, title,
                                               now["options"])
         await self.answer(ctx, problem, "Message updated")
+
+
+    @message.command(name="source", **meta("message source"))
+    @commands.guild_only()
+    @admin
+    async def source(self, ctx, link: str = None):
+        await ctx.defer(ephemeral=True)
+        replied = ctx.message.reference if ctx.interaction is None else None
+        if not link and replied:
+            link = f"{replied.channel_id}-{replied.message_id}"
+        if not link:
+            return await reply(ctx, "Message source", "Give a message link or ID, or reply to the message.", "warning")
+        try:
+            found = await commands.MessageConverter().convert(ctx, link)
+        except commands.BadArgument:
+            found = None
+        # Only this server, and only what the member can read themselves
+        allowed = found and found.guild == ctx.guild and found.channel.permissions_for(ctx.author)
+        if not allowed or not (allowed.view_channel and allowed.read_message_history):
+            return await reply(ctx, "Message source", "I can't find that message in a channel you can read.", "warning")
+        if not found.embeds:
+            return await reply(ctx, "Message source", "That message has no embed.", "warning")
+
+        text = json.dumps(source_of(found), indent=2, ensure_ascii=False)
+        if len(text) <= 1900 and "```" not in text:
+            await ctx.send(f"```json\n{text}\n```", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        else:  # too long for one message, or it would break out of the code block
+            file = discord.File(io.BytesIO(text.encode()), filename=f"message-{found.id}.json")
+            await ctx.send(file=file, ephemeral=True)
+
+
+def source_of(message):
+    """The message as Discord message JSON, without what Discord adds by itself."""
+    embeds = []
+    for embed in message.embeds:
+        data = embed.to_dict()
+        for key in ("type", "flags", "content_scan_version"):
+            data.pop(key, None)
+        for key in ("author", "footer", "image", "thumbnail"):
+            if key in data:
+                data[key] = {k: v for k, v in data[key].items() if k in ("name", "url", "icon_url", "text")}
+        embeds.append(data)
+    return {**({"content": message.content} if message.content else {}), "embeds": embeds}
 
 
 async def setup(bot):
