@@ -281,32 +281,47 @@ class Wallets:
                 db.execute(STAKES_TABLE)
                 return db.execute(query, values).fetchall()
 
+    def _staked(self, db, guild_id, user_id):
+        """Remove a held entry and return its size (0 if there is none)."""
+        db.execute(STAKES_TABLE)
+        rows = db.execute("DELETE FROM pot_stakes WHERE guild_id = ? AND user_id = ? RETURNING amount",
+                          (int(guild_id), int(user_id))).fetchall()
+        return rows[0][0] if rows else 0
+
     def stake(self, guild_id, user_id, amount):
-        """Take a pot entry and remember it in one step, so a restart can't swallow it."""
+        """Take a pot entry, or change it, and remember it so a restart can't swallow it."""
         def action(db, wallet):
-            if amount > wallet["balance"]:
-                raise EconomyError(f"You need {kitchen.coins(amount - wallet['balance'])} more for that.")
-            wallet["balance"] -= amount
-            db.execute(STAKES_TABLE)
-            db.execute("INSERT OR REPLACE INTO pot_stakes VALUES (?, ?, ?)", (int(guild_id), int(user_id), amount))
+            extra = amount - self._staked(db, guild_id, user_id)
+            if extra > wallet["balance"]:  # raising rolls the whole change back
+                raise EconomyError(f"You need {kitchen.coins(extra - wallet['balance'])} more for that.")
+            wallet["balance"] -= extra
+            db.execute("INSERT INTO pot_stakes VALUES (?, ?, ?)", (int(guild_id), int(user_id), amount))
         self._change(guild_id, user_id, action)
 
-    def settle(self, guild_id, user_id, coins_amount, xp_amount):
-        """Close a stake with its payout, in one step. False if it was already closed."""
+    def unstake(self, guild_id, user_id):
+        """Give a held entry back. Safe to call twice."""
         def action(db, wallet):
-            db.execute(STAKES_TABLE)
-            if not db.execute("DELETE FROM pot_stakes WHERE guild_id = ? AND user_id = ?",
-                              (int(guild_id), int(user_id))).rowcount:
-                return False
-            wallet["balance"] += coins_amount
-            ranks.gain(wallet, xp_amount, multiplier=1.0)
-            return True
-        return self._change(guild_id, user_id, action)
+            wallet["balance"] += self._staked(db, guild_id, user_id)
+        self._change(guild_id, user_id, action)
+
+    def award(self, guild_id, cooks, winners):
+        """Split every cook's held entry between the winners, all at once. Returns {winner: share}."""
+        with closing(sqlite3.connect(self.path)) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                total = sum(self._staked(db, guild_id, user_id) for user_id in cooks)
+                part, left = divmod(total, len(winners))
+                shares = {user_id: part + (seat < left) for seat, user_id in enumerate(winners)}
+                for user_id, share in shares.items():
+                    wallet = self._read(db, guild_id, user_id)
+                    wallet["balance"] += share
+                    self._write(db, guild_id, user_id, wallet)
+                return shares
 
     def refund_held(self):
         """Give back the entries of games a restart cut short."""
-        for guild_id, user_id, amount in self._stakes("DELETE FROM pot_stakes RETURNING guild_id, user_id, amount"):
-            self.adjust(guild_id, user_id, amount)
+        for guild_id, user_id in self._stakes("SELECT guild_id, user_id FROM pot_stakes"):
+            self.unstake(guild_id, user_id)
 
     def adjust(self, guild_id, user_id, amount):
         """Owner gift (or removal, when negative). Never goes below zero."""

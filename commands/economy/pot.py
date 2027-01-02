@@ -31,7 +31,7 @@ class Phase(discord.ui.LayoutView):
         return await allow_interaction(interaction)
 
     def show(self, title, *sections, buttons=(), below=(), kind="brand"):
-        """A box: the heading, each section under its own divider, then the buttons. below sits under the box."""
+        """A box: the heading, each section under its own divider, then the buttons. below: rows under the box."""
         items = [discord.ui.TextDisplay(f"### {title}")]
         for section in sections:
             items += [discord.ui.Separator(), discord.ui.TextDisplay(section)]
@@ -40,8 +40,8 @@ class Phase(discord.ui.LayoutView):
             items += [discord.ui.ActionRow(*buttons[start:start + 3]) for start in range(0, len(buttons), 3)]
         self.clear_items()
         self.add_item(discord.ui.Container(*items, accent_colour=COLORS[kind]))
-        if below:
-            self.add_item(discord.ui.ActionRow(*below))
+        for row in below:
+            self.add_item(discord.ui.ActionRow(*row))
 
     def button(self, label, style, callback, disabled=False):
         item = discord.ui.Button(label=label, style=style, disabled=disabled)
@@ -66,12 +66,29 @@ async def whisper(interaction, text):
     await interaction.response.send_message(text, ephemeral=True, allowed_mentions=NO_PINGS)
 
 
+class EntryModal(discord.ui.Modal, title="Your entry"):
+    def __init__(self, current, submit):
+        super().__init__(timeout=rules.LOBBY_LIMIT)
+        self.submit = submit
+        self.amount = discord.ui.TextInput(
+            label=f"Noodles ({rules.MIN_ENTRY:,} to {rules.MAX_ENTRY:,})", default=str(current), max_length=6)
+        self.add_item(self.amount)
+
+    async def interaction_check(self, interaction):
+        return await allow_interaction(interaction)
+
+    async def on_submit(self, interaction):
+        await self.submit(interaction, self.amount.value)
+
+
 class Table:
     """One game in one channel. bowls holds what each member still cooking stands to take."""
 
     def __init__(self, cog, ctx):
         self.cog, self.ctx = cog, ctx
-        self.bowls = {}     # member still at the pot: right courses so far
+        self.bowls = {}     # member still cooking: right courses so far
+        self.entries = {}   # everyone who paid in, until the pot is paid out
+        self.earned = {}    # coins each cook has banked from their bowl
         self.extra = {}     # quick and rush bonuses riding on their bowl
         self.misses = {}
         self.results = []   # what became of everyone, for the last screen
@@ -81,6 +98,7 @@ class Table:
         self.cooled = False
         self.last = ""
         self.started = False
+        self.chosen = None  # the customer the host picked, or None for a random one
         self.message = None  # the latest step, to point latecomers at
         self.taps = {}      # member: their last button press, which lets us message them privately
         self.lock = asyncio.Lock()  # one edit of the shared message at a time
@@ -133,51 +151,54 @@ class Table:
 
     # ---- Money
 
-    def join(self, user_id):
-        """Returns why they can't sit down, or None once their entry is paid."""
+    def join(self, user_id, amount=rules.ENTRY):
+        """Sit down or change the entry. Returns why not, or None once it is paid."""
         guild_id = self.ctx.guild.id
-        if user_id in self.bowls:
-            return "You're already at the pot."
-        if not self.cog.wallets.has_agreed(guild_id, user_id, RULES_VERSION):
-            return "Agree to the economy rules first: run `/economyrules`."
-        if user_id in self.cog.busy:
-            return "You're already cooking in another channel."
-        ready = self.cog.played.get(user_id, 0) + rules.COOLDOWN
-        if time.time() < ready:
-            return f"Your apron is still drying. Join again <t:{int(ready) + 1}:R>."
+        if not rules.MIN_ENTRY <= amount <= rules.MAX_ENTRY:
+            return f"The entry is from {coins(rules.MIN_ENTRY)} to {coins(rules.MAX_ENTRY)}."
+        if user_id not in self.entries:
+            if not self.cog.wallets.has_agreed(guild_id, user_id, RULES_VERSION):
+                return "Agree to the economy rules first: run `/economyrules`."
+            if user_id in self.cog.busy:
+                return "You're already cooking in another channel."
+            ready = self.cog.played.get(user_id, 0) + rules.COOLDOWN
+            if time.time() < ready:
+                return f"Your apron is still drying. Join again <t:{int(ready) + 1}:R>."
         try:
-            self.cog.wallets.stake(guild_id, user_id, rules.ENTRY)
+            self.cog.wallets.stake(guild_id, user_id, amount)
         except EconomyError as error:
             return str(error)
-        self.bowls[user_id] = self.extra[user_id] = self.misses[user_id] = 0
+        self.entries[user_id] = amount
+        self.bowls.setdefault(user_id, 0)
+        self.extra.setdefault(user_id, 0)
+        self.misses.setdefault(user_id, 0)
         self.cog.busy.add(user_id)
         return None
 
-    def value(self, user_id):
-        return rules.VALUES[self.bowls[user_id]] + self.extra[user_id]
+    def pot_total(self):
+        return sum(self.entries.values())
 
-    def _clear(self, user_id):
-        del self.bowls[user_id]
-        self.cog.busy.discard(user_id)
+    def value(self, user_id):
+        """The coins this cook's bowl has earned so far."""
+        return rules.VALUES[self.bowls[user_id]] - rules.VALUES[0] + self.extra[user_id]
 
     def serve(self, user_id):
-        """Bank a bowl: pay it, and the guest book bonus if it was good enough."""
+        """Bank a bowl: pay what it earned, and the guest book bonus if it was good enough."""
         amount, right, first = self.value(user_id), self.bowls[user_id], False
         if right >= rules.GUEST_COURSES:
             first = self.cog.wallets.meet_guest(self.ctx.guild.id, user_id, self.guest)
         bonus = rules.GUESTS[self.guest][2] if first else 0
         xp = rules.XP_SERVED if right else 0  # sitting at the table earns nothing
-        self.cog.wallets.settle(self.ctx.guild.id, user_id, amount + bonus, xp)
-        self._clear(user_id)
+        del self.bowls[user_id]
+        self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, amount + bonus, xp)
+        self.earned[user_id] = amount + bonus
         self.scores[user_id] = (amount, amount)
-        self.cog.played[user_id] = time.time()
         book = f" (+{coins(bonus)} new in the guest book)" if first else ""
-        self.results.append((amount + bonus, f"\U0001F963 <@{user_id}> served {coins(amount)}{book}"))
+        self.results.append((amount, f"\U0001F963 <@{user_id}> served {coins(amount)}{book}"))
 
     def bust(self, user_id, why):
-        self.cog.wallets.settle(self.ctx.guild.id, user_id, 0, rules.XP_BUSTED)
-        self._clear(user_id)
-        self.cog.played[user_id] = time.time()
+        del self.bowls[user_id]
+        self.cog.wallets.grant_task_reward(self.ctx.guild.id, user_id, 0, rules.XP_BUSTED)
         self.results.append((0, f"\U0001F4A8 <@{user_id}> {why}"))
 
     def winners(self):
@@ -185,14 +206,24 @@ class Table:
         best = max(self.scores.values(), default=None)
         return [user for user, score in self.scores.items() if score == best]
 
+    def pay_out(self):
+        """Hand the entries to the winners, or back to everyone if nobody won. Returns {winner: share}."""
+        winners = self.winners()
+        shares = self.cog.wallets.award(self.ctx.guild.id, self.entries, winners) if winners else {}
+        for user_id in self.entries:
+            self.cog.played[user_id] = time.time()
+        return shares
+
     def refund(self):
-        for user_id in list(self.bowls):
+        """Return any entry still held and free everyone. Does nothing to entries already paid out."""
+        for user_id in list(self.entries):
             self.stand_up(user_id)
 
     def stand_up(self, user_id):
-        """Leave before the cooking starts, with the entry back and no wait."""
-        self.cog.wallets.settle(self.ctx.guild.id, user_id, rules.ENTRY, 0)
-        self._clear(user_id)
+        self.cog.wallets.unstake(self.ctx.guild.id, user_id)
+        self.entries.pop(user_id, None)
+        self.bowls.pop(user_id, None)
+        self.cog.busy.discard(user_id)
 
     # ---- Steps
 
@@ -200,25 +231,64 @@ class Table:
         view = Phase()
         closes = int(time.time()) + rules.LOBBY_LIMIT
 
+        rolled = self.guest  # "random" goes back to this one, so it can't be rerolled
+
+        def customer_menu():
+            book = self.cog.wallets.wallet(self.ctx.guild.id, self.ctx.author.id).get("guests", [])
+            options = [discord.SelectOption(label="Random customer", value="random", emoji="\U0001F3B2",
+                                            default=self.chosen is None)]
+            options += [discord.SelectOption(label=f"{name} · {rarity}", value=name, default=self.chosen == name)
+                        for name, (_, rarity, _) in rules.GUESTS.items() if name in book]
+            menu = discord.ui.Select(placeholder="Host: choose the customer", options=options)
+
+            async def choose(interaction):
+                if view.done.is_set():
+                    return await whisper(interaction, "Too late, that step is over.")
+                if interaction.user.id != self.ctx.author.id:
+                    return await whisper(interaction, "Only the host can choose the customer.")
+                value = menu.values[0]
+                self.chosen = value if value in book else None
+                self.guest = self.chosen or rolled
+                await interaction.response.defer()
+                await self.refresh(view, draw)
+            menu.callback = choose
+            return menu
+
+        def cooks():
+            lines = [f"<@{user}> · {coins(amount)}" for user, amount in list(self.entries.items())[:rules.SHOWN]]
+            if len(self.entries) > rules.SHOWN:
+                lines.append(f"-# and {len(self.entries) - rules.SHOWN} more")
+            return "\n".join(lines) or "Nobody yet"
+
         def draw():
-            waiting = max(0, rules.MIN_PLAYERS - len(self.bowls))
+            waiting = max(0, rules.MIN_PLAYERS - len(self.entries))
             view.show(
                 "\U0001F372 The Midnight Pot",
                 f"A **{self.guest}** sits down at midnight.\n"
                 f"-# {rules.GUESTS[self.guest][1]} guest · {coins(rules.GUESTS[self.guest][2])} "
                 "the first time you satisfy them",
-                f"**Cooks · {len(self.bowls)}**\n{rules.names(self.bowls) or 'Nobody yet'}",
-                f"-# Entry {coins(rules.ENTRY)} · <@{self.ctx.author.id}> starts the pot · "
+                f"**Cooks · {len(self.entries)}**\n{cooks()}\n**Pot: {coins(self.pot_total())}** · winner takes all",
+                f"-# Entry {rules.MIN_ENTRY:,} to {rules.MAX_ENTRY:,} · <@{self.ctx.author.id}> starts the pot · "
                 + (f"{waiting} more needed" if waiting else "ready to cook")
                 + f" · closes <t:{closes}:R>",
-                buttons=(view.button("Join", discord.ButtonStyle.success, join),
+                buttons=(view.button("Join / set entry", discord.ButtonStyle.success, join),
                          view.button("Leave", discord.ButtonStyle.secondary, leave)),
-                below=(view.button("Start cooking", discord.ButtonStyle.primary, start, disabled=bool(waiting)),
-                         view.button("How to play", discord.ButtonStyle.secondary, explain),
-                         view.button("Cancel", discord.ButtonStyle.danger, cancel)))
+                below=([customer_menu()],
+                       [view.button("Start cooking", discord.ButtonStyle.primary, start, disabled=bool(waiting)),
+                        view.button("How to play", discord.ButtonStyle.secondary, explain),
+                        view.button("Cancel", discord.ButtonStyle.danger, cancel)]))
 
         async def join(interaction):
-            problem = self.join(interaction.user.id)
+            current = self.entries.get(interaction.user.id, rules.ENTRY)
+            await interaction.response.send_modal(EntryModal(current, paid))
+
+        async def paid(interaction, text):
+            if view.done.is_set():
+                return await whisper(interaction, "Too late, the lobby is closed.")
+            digits = text.replace(",", "").strip()
+            if not (digits.isascii() and digits.isdigit()):
+                return await whisper(interaction, "Type the entry as a whole number.")
+            problem = self.join(interaction.user.id, int(digits))
             if problem:
                 return await whisper(interaction, problem)
             self.taps[interaction.user.id] = interaction
@@ -229,7 +299,7 @@ class Table:
             user = interaction.user.id
             if user == self.ctx.author.id:
                 return await whisper(interaction, "You're the host. Press **Cancel** to close the pot.")
-            if user not in self.bowls:
+            if user not in self.entries:
                 return await whisper(interaction, "You're not at this pot.")
             self.stand_up(user)
             self.taps.pop(user, None)
@@ -243,7 +313,7 @@ class Table:
         async def start(interaction):
             if interaction.user.id != self.ctx.author.id:
                 return await whisper(interaction, "Only the host can start the pot.")
-            if len(self.bowls) < rules.MIN_PLAYERS:
+            if len(self.entries) < rules.MIN_PLAYERS:
                 return await whisper(interaction, f"You need at least {rules.MIN_PLAYERS} cooks.")
             self.started = True
             self.taps[interaction.user.id] = interaction  # a prefix host has pressed nothing else
@@ -312,7 +382,7 @@ class Table:
                     button.emoji = rules.INGREDIENTS[name]
                     buttons.append(button)
                 private.show(self.title(), f"{ask}\nTap the ingredient that fits.",
-                             f"-# Only you can see this · closes <t:{closes}:R>", buttons=buttons, kind=kind)
+                             f"-# Only you can see this · closes <t:{closes}:R>", below=(buttons,), kind=kind)
                 open_hands.append(private)
             return private
 
@@ -456,16 +526,22 @@ class Table:
             title, kind = f"\U0001F389 The {self.guest} finished the feast!", "success"
         else:
             title, kind = "\U0001F372 The pot is empty", "info"
+        total = self.pot_total()
         ranked = [line for _, line in sorted(self.results, key=lambda result: -result[0])]
         board = "\n".join(ranked[:rules.SHOWN])
         if len(ranked) > rules.SHOWN:
             board += f"\n-# and {len(ranked) - rules.SHOWN} more"
-        winners = self.winners()
-        crown = (f"## \U0001F3C6 {'Winners' if len(winners) > 1 else 'Winner'}: {rules.names(winners)}"
-                 if winners else "Everyone ran out of hearts, so nobody wins.")
+        shares = self.pay_out()
+        lines = [f"<@{user}> won **{coins(share + self.earned.get(user, 0))}**\n"
+                 f"-# {coins(share)} from the pot + {coins(self.earned.get(user, 0))} from cooking"
+                 for user, share in list(shares.items())[:rules.SHOWN]]
+        if len(shares) > rules.SHOWN:
+            lines.append(f"-# and {len(shares) - rules.SHOWN} more winners")
+        crown = (f"## \U0001F3C6 {'Winners' if len(shares) > 1 else 'Winner'}\n" + "\n".join(lines)
+                 if shares else "Everyone ran out of hearts, so nobody wins. Entries go back.")
         view = Phase()
         view.show(title, crown, board or "No cooks are left.",
-                  f"-# Entry was {coins(rules.ENTRY)} · {self.course} course{'s' if self.course != 1 else ''} cooked",
+                  f"-# Pot was {coins(total)} · {self.course} course{'s' if self.course != 1 else ''} cooked",
                   kind=kind)
         view.stop()
         await self.post(view)
@@ -509,15 +585,14 @@ class Book(discord.ui.LayoutView):
         if self.page == "play":
             return (
                 "### How the Midnight Pot works\n"
-                f"**1. Join** for {coins(rules.ENTRY)}. The host starts.\n"
+                f"**1. Join** with {coins(rules.MIN_ENTRY)} to {coins(rules.MAX_ENTRY)}. The host picks the customer and starts.\n"
                 "**2. Cook.** You get your own ingredients in a private message. Tap the one the customer wants.\n"
                 "-# Everyone's are different. Right answers grow your bowl.\n"
-                f"-# No right answer and you only get {rules.VALUES[0]} back.\n"
                 "**3. Serve or risk it.** A warning shows the boil-over chance before each new course.\n"
-                f"Bowls: {' → '.join(f'{value:,}' for value in rules.VALUES[1:])}\n"
+                f"Bowls: {' → '.join(f'{value - rules.VALUES[0]:,}' for value in rules.VALUES[1:])}\n"
                 f"-# \U0001F525 The longer you risk it, the likelier the pot boils over and takes your bowl.\n"
                 f"-# \u2764 You have {rules.HEARTS} hearts. A wrong or missed answer costs one.\n"
-                f"-# \U0001F3C6 The biggest served bowl wins. If nobody served, the biggest lost bowl does.\n"
+                f"-# \U0001F3C6 The biggest served bowl takes every entry. If nobody served, the biggest lost bowl does.\n"
                 f"-# \u26A1 Be quickest for +{rules.QUICK_BONUS}. Rush orders pay +{rules.RUSH_BONUS}.\n"
                 f"-# From course 3 the customer only gives hints. Serve after {rules.GUEST_COURSES} right "
                 f"answers to add them to your guest book. {rules.COOLDOWN // 60} minutes between games.")

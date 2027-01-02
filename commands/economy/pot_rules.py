@@ -1,7 +1,8 @@
 """The Midnight Pot's numbers and rules, kept apart from Discord so they're easy to tune."""
 import random
 
-ENTRY = 100
+ENTRY = 100                # what the host starts with
+MIN_ENTRY, MAX_ENTRY = 50, 1000
 MIN_PLAYERS = 2
 LOBBY_LIMIT = 600          # seconds before an unstarted pot is refunded
 COOK_WAIT = 25             # seconds to tap an ingredient
@@ -10,7 +11,7 @@ DECIDE_WAIT = 15           # seconds to choose between serving and staying
 COOLDOWN = 300             # seconds between pots, per member
 CHOICES = 4                # ingredient buttons, only one of them right
 HEARTS = 2                 # wrong or missed courses before a cook is out
-# What a bowl is worth after 0, 1, 2 ... right courses.
+# A cook earns their bowl's value above the first one, after 0, 1, 2 ... right courses.
 VALUES = (80, 120, 150, 200, 280, 420)
 # Chance (%) that the pot boils over before each course, taking the bowl of everyone who stayed.
 HEAT = (0, 10, 20, 30, 40)

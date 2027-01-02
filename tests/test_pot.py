@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from commands.economy import pot_rules as rules
 from commands.economy.pot import Phase, Table
 from commands.economy.rules import RULES_VERSION
-from commands.economy.store import Wallets
+from commands.economy.store import EconomyError, Wallets
 
 
 class PotTests(unittest.TestCase):
@@ -30,19 +30,23 @@ class PotTests(unittest.TestCase):
                 wallets.agree(1, user, RULES_VERSION)
                 wallets.adjust(1, user, 500)
             self.assertIsNone(table.join(1))
-            self.assertTrue(table.join(1))
+            self.assertIsNone(table.join(1))  # the same entry again costs nothing
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 400)
             table.refund()
             self.assertEqual(wallets.wallet(1, 1)["balance"], 500)
             table.join(1)
             table.join(2)
             table.resolve("sea", {1: "Shrimp"})  # 2 didn't cook and loses a heart
-            self.assertEqual(table.value(1), rules.VALUES[1] + rules.QUICK_BONUS)
+            self.assertEqual(table.value(1), rules.VALUES[1] - rules.VALUES[0] + rules.QUICK_BONUS)
             table.resolve("sea", {1: "Shrimp"})  # and is out on the second miss
             self.assertNotIn(2, table.bowls)
             self.assertEqual(wallets.wallet(1, 2)["balance"], 400)
             worth = table.value(1)
             table.serve(1)
-            self.assertEqual(wallets.wallet(1, 1)["balance"], 400 + worth)
+            self.assertEqual(table.pay_out(), {1: 200})
+            table.refund()  # nothing is returned after the payout
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 600 + worth)
+            self.assertEqual(wallets.wallet(1, 2)["balance"], 400)
             self.assertFalse(cog.busy)
             self.assertTrue(table.join(1))  # cooldown
 
@@ -130,13 +134,34 @@ class PotHandTests(unittest.IsolatedAsyncioTestCase):
         table.scores[4] = (120, 120)
         self.assertEqual(table.winners(), [3, 4])
 
-    def test_a_stake_is_only_paid_out_once(self):
+    def test_entries_change_split_and_are_never_paid_twice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wallets = Wallets(Path(folder) / "e.db")
+            cog = MagicMock(busy=set(), played={})
+            cog.wallets = wallets
+            table = Table(cog, MagicMock())
+            table.ctx.guild.id = 1
+            for user in (1, 2, 3):
+                wallets.agree(1, user, RULES_VERSION)
+                wallets.adjust(1, user, 2000)
+            self.assertTrue(table.join(1, rules.MIN_ENTRY - 1))
+            self.assertTrue(table.join(1, rules.MAX_ENTRY + 1))
+            for user, amount in ((1, 100), (1, 301), (2, 50), (3, 50)):
+                self.assertIsNone(table.join(user, amount))
+            self.assertEqual(wallets.wallet(1, 1)["balance"], 2000 - 301)
+            table.scores = {1: (40, 40), 2: (40, 40)}
+            self.assertEqual(table.pay_out(), {1: 201, 2: 200})
+            table.refund()
+            wallets.refund_held()
+            self.assertEqual(sum(wallets.wallet(1, user)["balance"] for user in (1, 2, 3)), 6000)
+
+    def test_a_change_you_cannot_afford_keeps_the_old_entry(self):
         with tempfile.TemporaryDirectory() as folder:
             wallets = Wallets(Path(folder) / "e.db")
             wallets.adjust(1, 1, 100)
             wallets.stake(1, 1, 100)
-            self.assertTrue(wallets.settle(1, 1, 100, 0))
-            self.assertFalse(wallets.settle(1, 1, 100, 0))
+            with self.assertRaises(EconomyError):
+                wallets.stake(1, 1, 500)
             wallets.refund_held()
             self.assertEqual(wallets.wallet(1, 1)["balance"], 100)
 
@@ -163,6 +188,6 @@ class PotGameTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(rules, "boils", return_value=boiled), patch("asyncio.sleep", AsyncMock()):
                     await table.play()
                 self.assertFalse(cog.busy)
-                paid = wallets.wallet(1, 2)["balance"] - 400
-                self.assertEqual(paid, 0) if boiled else self.assertGreaterEqual(paid, rules.VALUES[-1])
+                balances = [wallets.wallet(1, user)["balance"] for user in (1, 2)]
+                self.assertEqual(sum(balances), 1000) if boiled else self.assertGreater(sum(balances), 1000)
                 table.post.assert_called()
