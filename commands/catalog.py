@@ -162,7 +162,7 @@ COMMANDS = {
     "daily": _entry("economy", "Claim your daily noodles. Claim every day to build a streak.",
         usage="", examples=["{prefix}daily"]),
     "pot": _entry("economy", "Start a midnight pot and cook for a customer together.",
-        permissions="Manage Messages, Manage Server or Timeout Members", examples=["{prefix}pot"], aliases=["pt", "midnight"]),
+        usage="[minimum] [maximum]", permissions="Manage Messages, Manage Server or Timeout Members", examples=["{prefix}pot", "{prefix}pot 3000 6000"], aliases=["pt", "midnight"]),
     "pot guide": _entry("economy", "How the Midnight Pot works.", examples=["{prefix}pot guide"]),
     "pot pantry": _entry("economy", "See which ingredients fit each craving.", examples=["{prefix}pot pantry"]),
     "pot book": _entry("economy", "See the customers you have served.", examples=["{prefix}pot book"]),

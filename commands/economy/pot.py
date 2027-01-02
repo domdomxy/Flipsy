@@ -6,6 +6,7 @@ import time
 import discord
 from discord.ext import commands
 
+from core.amounts import Amount
 from core.blacklist import allow_interaction
 from core.box import NO_PINGS, disable
 from core.ui import COLORS, reply
@@ -32,9 +33,10 @@ class Phase(discord.ui.LayoutView):
 
     def show(self, title, *sections, buttons=(), below=(), kind="brand"):
         """A box: the heading, each section under its own divider, then the buttons. below: rows under the box."""
-        items = [discord.ui.TextDisplay(f"### {title}")]
+        items = [discord.ui.TextDisplay(f"### {title}")] if title else []
         for section in sections:
-            items += [discord.ui.Separator(), discord.ui.TextDisplay(section)]
+            items += [discord.ui.Separator()] if items else []
+            items.append(discord.ui.TextDisplay(section))
         if buttons:
             items.append(discord.ui.Separator())
             items += [discord.ui.ActionRow(*buttons[start:start + 3]) for start in range(0, len(buttons), 3)]
@@ -67,11 +69,11 @@ async def whisper(interaction, text):
 
 
 class EntryModal(discord.ui.Modal, title="Your entry"):
-    def __init__(self, current, submit):
+    def __init__(self, current, low, high, submit):
         super().__init__(timeout=rules.LOBBY_LIMIT)
         self.submit = submit
         self.amount = discord.ui.TextInput(
-            label=f"Noodles ({rules.MIN_ENTRY:,} to {rules.MAX_ENTRY:,})", default=str(current), max_length=6)
+            label=f"Noodles ({low:,} to {high:,})", default=str(current), max_length=6)
         self.add_item(self.amount)
 
     async def interaction_check(self, interaction):
@@ -84,8 +86,9 @@ class EntryModal(discord.ui.Modal, title="Your entry"):
 class Table:
     """One game in one channel. bowls holds what each member still cooking stands to take."""
 
-    def __init__(self, cog, ctx):
+    def __init__(self, cog, ctx, low=rules.MIN_ENTRY, high=rules.MAX_ENTRY):
         self.cog, self.ctx = cog, ctx
+        self.low, self.high = low, high  # the entry range the host chose
         self.bowls = {}     # member still cooking: right courses so far
         self.entries = {}   # everyone who paid in, until the pot is paid out
         self.earned = {}    # coins each cook has banked from their bowl
@@ -152,11 +155,12 @@ class Table:
 
     # ---- Money
 
-    def join(self, user_id, amount=rules.ENTRY):
+    def join(self, user_id, amount=None):
         """Sit down or change the entry. Returns why not, or None once it is paid."""
         guild_id = self.ctx.guild.id
-        if not rules.MIN_ENTRY <= amount <= rules.MAX_ENTRY:
-            return f"The entry is from {coins(rules.MIN_ENTRY)} to {coins(rules.MAX_ENTRY)}."
+        amount = self.low if amount is None else amount
+        if not self.low <= amount <= self.high:
+            return f"The entry is from {coins(self.low)} to {coins(self.high)}."
         if user_id not in self.entries:
             if not self.cog.wallets.has_agreed(guild_id, user_id, RULES_VERSION):
                 return "Agree to the economy rules first: run `/economyrules`."
@@ -278,7 +282,7 @@ class Table:
                 f"-# {rules.GUESTS[self.guest][1]} guest · {coins(rules.GUESTS[self.guest][2])} "
                 "the first time you satisfy them",
                 f"**Cooks · {len(self.entries)}**\n{cooks()}\nPot: {coins(self.pot_total())} · winner takes all",
-                f"-# Entry {rules.MIN_ENTRY:,} to {rules.MAX_ENTRY:,} · <@{self.ctx.author.id}> starts the pot · "
+                f"-# Entry {self.low:,} to {self.high:,} · <@{self.ctx.author.id}> starts the pot · "
                 + (f"{waiting} more needed" if waiting else "ready to cook")
                 + f" · closes <t:{closes}:R>",
                 buttons=(view.button("Join / set entry", discord.ButtonStyle.success, join),
@@ -289,8 +293,8 @@ class Table:
                         view.button("Cancel", discord.ButtonStyle.danger, cancel)]))
 
         async def join(interaction):
-            current = self.entries.get(interaction.user.id, rules.ENTRY)
-            await interaction.response.send_modal(EntryModal(current, paid))
+            current = self.entries.get(interaction.user.id, self.low)
+            await interaction.response.send_modal(EntryModal(current, self.low, self.high, paid))
 
         async def paid(interaction, text):
             if view.done.is_set():
@@ -344,8 +348,7 @@ class Table:
                              "The pot was put away. Everyone got their noodles back.", kind="info")
             return False
         await self.close(view, "\U0001F372 The Midnight Pot",
-                         f"**Cooking has started** for the {self.guest}.\n{cooks()}\n"
-                         f"Pot: {coins(self.pot_total())} · winner takes all")
+                         "Cooking has started below.")
         self.message = None  # the game gets a message of its own
         return True
 
@@ -372,22 +375,23 @@ class Table:
         wait = rules.RUSH_WAIT if rush else rules.COOK_WAIT
         closes = int(time.time()) + wait
         wants = rules.order(key, self.course)
-        ask = f"## {wants}"
+        ask = f"## {wants}"  # shown only on the private screens, beside the buttons
         if rush:
             ask = f"\u26A1 **Rush order!** Right cooks get +{rules.RUSH_BONUS}\n{ask}"
         kind = "warning" if rush else "brand"
 
         def draw():
             view.show(self.title(), *([self.last] if self.last else []),
-                      f"{ask}\nTap yours in your private message.",
-                      f"{self.table_text()}\n-# {len(picks)}/{len(self.bowls)} cooked · closes <t:{closes}:R>",
+                      "**Your order is in your private message.**",
+                      f"{self.table_text()}\n-# Pot {coins(self.pot_total())} · {len(picks)}/{len(self.bowls)} cooked"
+                      f" · closes <t:{closes}:R>",
                       buttons=(view.button("My ingredients", discord.ButtonStyle.primary, mine),), kind=kind)
 
         def hand(user):
             """One cook's private screen."""
             private = Phase(view.done)
             if user in picks:
-                private.show(self.title(), f"You added **{picks[user]}**. Wait for the others.", kind="info")
+                private.show("", f"\u2705 You added **{picks[user]}**.", kind="info")
                 private.stop()
             else:
                 buttons = []
@@ -395,8 +399,7 @@ class Table:
                     button = private.button(name, discord.ButtonStyle.secondary, picker(user, name, private))
                     button.emoji = rules.INGREDIENTS[name]
                     buttons.append(button)
-                private.show(self.title(), f"{ask}\nTap the ingredient that fits.",
-                             f"-# closes <t:{closes}:R>", below=(buttons,), kind=kind)
+                private.show("", ask, below=(buttons,), kind=kind)
                 open_hands.append(private)
             return private
 
@@ -406,7 +409,7 @@ class Table:
                     return await whisper(interaction, f"You already added **{picks[user]}**.")
                 picks[user] = name
                 self.taps[user] = interaction
-                private.show(self.title(), f"You added **{name}**. Wait for the others.", kind="info")
+                private.show("", f"\u2705 You added **{name}**.", kind="info")
                 private.stop()
                 try:
                     await interaction.response.edit_message(view=private)
@@ -485,7 +488,8 @@ class Table:
                 self.title(), self.last,
                 f"## \u26A0\uFE0F {heat}% boil-over risk\n"
                 "Risk it to raise your multiplier. A boil-over takes your bowl and multiplier.",
-                f"{self.table_text()}\n-# {len(chosen)}/{len(self.bowls) + len(chosen - staying)} decided · "
+                f"{self.table_text()}\n-# Pot {coins(self.pot_total())} · "
+                f"{len(chosen)}/{len(self.bowls) + len(chosen - staying)} decided · "
                 f"no answer serves · closes <t:{closes}:R>",
                 buttons=(view.button("Serve my bowl", discord.ButtonStyle.success, choose(False)),
                          view.button("Risk it", discord.ButtonStyle.danger, choose(True))), kind="warning")
@@ -544,8 +548,7 @@ class Table:
         if len(ranked) > rules.SHOWN:
             board += f"\n-# and {len(ranked) - rules.SHOWN} more"
         shares = self.pay_out()
-        lines = [f"<@{user}> won {coins(share + self.earned.get(user, 0))}\n"
-                 f"-# {coins(share)} from the pot + {coins(self.earned.get(user, 0))} from cooking"
+        lines = [f"<@{user}> won {coins(share + self.earned.get(user, 0))} (pot + cooking)"
                  for user, share in list(shares.items())[:rules.SHOWN]]
         if len(shares) > rules.SHOWN:
             lines.append(f"-# and {len(shares) - rules.SHOWN} more winners")
@@ -598,6 +601,7 @@ class Book(discord.ui.LayoutView):
             return (
                 "### How the Midnight Pot works\n"
                 f"**1. Join** with {coins(rules.MIN_ENTRY)} to {coins(rules.MAX_ENTRY)}. The host picks the customer and starts.\n"
+                "-# Hosts can narrow the range: `pot 3000 6000`.\n"
                 "**2. Cook.** You get your own ingredients in a private message. Tap the one the customer wants.\n"
                 "-# Everyone's are different. Right answers grow your bowl.\n"
                 "**3. Serve or risk it.** A warning shows the boil-over chance before each new course.\n"
@@ -670,7 +674,13 @@ class Pot(EconomyCog):
     @commands.hybrid_group(name="pot", fallback="play", invoke_without_command=True, **meta("pot"))
     @commands.guild_only()
     @staff_only()  # starting a pot; anyone can join one or read the guide
-    async def pot(self, ctx):
+    async def pot(self, ctx, minimum: Amount = None, maximum: Amount = None):
+        low = rules.MIN_ENTRY if minimum is None else minimum
+        high = rules.MAX_ENTRY if maximum is None else maximum
+        if not rules.MIN_ENTRY <= low <= high <= rules.MAX_ENTRY:
+            return await reply(ctx, "The Midnight Pot",
+                               f"Give a minimum and a maximum between {coins(rules.MIN_ENTRY)} and "
+                               f"{coins(rules.MAX_ENTRY)}, smallest first.", "warning")
         running = self.tables.get(ctx.channel.id)
         if running:
             where = f" [Go to it]({running.message.jump_url})." if running.message else ""
@@ -680,7 +690,7 @@ class Pot(EconomyCog):
                     else allowed.send_messages)
         if not (allowed.view_channel and can_send):
             return await reply(ctx, "The Midnight Pot", "I need to see and send messages in this channel.", "warning")
-        table = Table(self, ctx)
+        table = Table(self, ctx, low, high)
         problem = table.join(ctx.author.id)
         if problem:
             return await reply(ctx, "The Midnight Pot", problem, "warning")

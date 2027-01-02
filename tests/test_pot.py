@@ -156,6 +156,19 @@ class PotHandTests(unittest.IsolatedAsyncioTestCase):
             wallets.refund_held()
             self.assertEqual(sum(wallets.wallet(1, user)["balance"] for user in (1, 2, 3)), 60500)
 
+    def test_the_host_sets_the_entry_range(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cog = MagicMock(busy=set(), played={})
+            cog.wallets = wallets = Wallets(Path(folder) / "e.db")
+            wallets.agree(1, 1, RULES_VERSION)
+            wallets.adjust(1, 1, 20000)
+            table = Table(cog, MagicMock(), 3000, 6000)
+            table.ctx.guild.id = 1
+            self.assertTrue(table.join(1, 2999))
+            self.assertTrue(table.join(1, 6001))
+            self.assertIsNone(table.join(1))
+            self.assertEqual(table.entries, {1: 3000})
+
     def test_a_change_you_cannot_afford_keeps_the_old_entry(self):
         with tempfile.TemporaryDirectory() as folder:
             wallets = Wallets(Path(folder) / "e.db")
